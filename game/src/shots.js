@@ -95,7 +95,7 @@ export function stageShotScene(shotName, seedValue, board, lexicon) {
       board.draftTokens = climax.tokens.map((tok) => ({ ...tok }));
       board.feedback = {
         kind: 'info',
-        text: `Drafting "${climax.word}" — ${climax.analysis.inheritedCount} kept from the bed, ${climax.analysis.caseCount} from the Case (${climax.analysis.mutation.label} ${climax.score.combinedMultiplier}x). Press Enter to print!`,
+        text: `${climax.word} ready — ${climax.analysis.inheritedCount} kept from Press Bed, ${climax.analysis.caseCount} from Type Case.`,
       };
     }
     return { showHelp: false, highlightBurst: null };

@@ -245,7 +245,7 @@ html, body {
 .press-workspace {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
   min-height: 0;
 }
 
@@ -349,8 +349,8 @@ html, body {
 }
 
 .section-note {
-  font-size: 12px;
-  color: #9CC2BB;
+  font-size: 11.5px;
+  color: #88B2AA;
 }
 
 /* Press Bed (Current Word) */
@@ -461,6 +461,21 @@ html, body {
   cursor: default;
 }
 
+.slug.first-turn-guide {
+  outline: 2px solid var(--brass-quoin);
+  outline-offset: 2px;
+  animation: firstTurnPulse 1.8s ease-in-out infinite;
+}
+
+@keyframes firstTurnPulse {
+  0%, 100% { outline-color: rgba(230, 168, 46, 0.85); }
+  50% { outline-color: rgba(20, 184, 154, 0.9); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .slug.first-turn-guide { animation: none; }
+}
+
 .heat-pips {
   position: absolute;
   bottom: 4px;
@@ -547,6 +562,17 @@ html, body {
   background: rgba(20, 184, 154, 0.18);
   color: #5FF0D4;
   border-color: var(--jade-link);
+}
+
+.celebration-pill {
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(230, 168, 46, 0.14);
+  color: #F2C96B;
+  border: 1px solid rgba(230, 168, 46, 0.4);
 }
 
 .mutation-pill {

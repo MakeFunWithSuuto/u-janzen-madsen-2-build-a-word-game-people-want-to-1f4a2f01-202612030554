@@ -1,11 +1,26 @@
 /**
  * Stateful TYPEWELD game session controller:
- * Manages current press-bed letters with Heat levels, 8-tile Type Case,
- * active Press Orders, composing stick draft queue, Ink Token rerolls,
- * Forge Rush stage progression, and the complete printed Proof Sheet ledger.
+ * Orchestrates press-bed letters with Heat levels, 8-tile Type Case,
+ * active Press Orders, Ink Token rerolls, Forge Rush progression,
+ * and the complete printed Proof Sheet ledger.
  */
 
 import { RULES, SEED_WORDS } from './config.js';
+import {
+  addBedSlotToDraft,
+  addCaseTileToDraft,
+  getUsedSourceIds,
+  popDraftToken,
+  removeDraftTokenAt,
+  resolveTypedLetter,
+} from './draft-controller.js';
+import {
+  formatHintFeedback,
+  formatInitialFeedback,
+  formatPrintFeedback,
+  formatRerollFeedback,
+  formatSourcePreferenceFeedback,
+} from './feedback-copy.js';
 import { advanceRushStage, MODES, resolveModeSeed } from './modes.js';
 import { analyzeDraftTokens, buildNextPressSlots, validateMove } from './morph-engine.js';
 import { createOrderDeck, evaluateActiveOrders } from './press-orders.js';
@@ -49,11 +64,9 @@ export class BoardState {
     this.bestWordEntry = null;
     this.peakMultiplier = 1.0;
 
-    // Forge Rush stage tracking
     this.rushStageIndex = 0;
     this.rushClearedAll = false;
 
-    // Pick seed word and initialize press bed at Heat 1 (with 1 Warm starter letter for immediate clarity)
     const startWord = SEED_WORDS[Math.floor(this.rng() * SEED_WORDS.length)];
     this.seedWord = startWord;
     this.usedWords = new Set([startWord]);
@@ -66,17 +79,14 @@ export class BoardState {
       fromCase: false,
     }));
 
-    // Order deck & 3 visible active Press Orders
     this.orderDeck = createOrderDeck(this.rng);
     this.activeOrders = this.orderDeck.splice(0, 3);
     this.recentApprovedOrderIds = new Set();
 
-    // Draft tokens on the Composing Stick
     this.draftTokens = [];
     this.preferBedOnType = true;
     this.pendingWildTileId = null;
 
-    // Proof Sheet printed ledger
     this.ledger = [
       {
         turn: 0,
@@ -90,11 +100,8 @@ export class BoardState {
       },
     ];
 
-    this.status = 'playing'; // 'playing' | 'ended'
-    this.feedback = {
-      kind: 'info',
-      text: `Keep 2+ letters from ${startWord} and spend 1+ Type Case tile to forge your first word.`,
-    };
+    this.status = 'playing';
+    this.feedback = formatInitialFeedback(startWord);
     this.lastEvent = null;
 
     this.caseTiles = dealPlayableCase(
@@ -109,138 +116,27 @@ export class BoardState {
   }
 
   getUsedSourceIds() {
-    const bed = new Set();
-    const tray = new Set();
-    for (let i = 0; i < this.draftTokens.length; i += 1) {
-      const tok = this.draftTokens[i];
-      if (tok.source === 'bed') bed.add(tok.sourceId);
-      else if (tok.source === 'case') tray.add(tok.sourceId);
-    }
-    return { bed, tray };
+    return getUsedSourceIds(this.draftTokens);
   }
 
   addBedSlot(slotId) {
-    if (this.status !== 'playing') return false;
-    if (this.draftTokens.length >= RULES.maxWordLength) return false;
-    const { bed } = this.getUsedSourceIds();
-    if (bed.has(slotId)) return false;
-    const slot = this.currentSlots.find((s) => s.id === slotId);
-    if (!slot) return false;
-    this.draftTokens.push({
-      letter: slot.letter,
-      source: 'bed',
-      sourceId: slot.id,
-      heat: slot.heat,
-      wild: false,
-      double: false,
-    });
-    this.pendingWildTileId = null;
-    return true;
+    return addBedSlotToDraft(this, slotId);
   }
 
   addCaseTile(tileId, wildLetter = null) {
-    if (this.status !== 'playing') return false;
-    if (this.draftTokens.length >= RULES.maxWordLength) return false;
-    const { tray } = this.getUsedSourceIds();
-    if (tray.has(tileId)) return false;
-    const tile = this.caseTiles.find((t) => t.id === tileId);
-    if (!tile) return false;
-
-    if (tile.wild && !wildLetter) {
-      this.pendingWildTileId = tile.id;
-      this.feedback = { kind: 'info', text: 'Brass Wild selected — press any letter A–Z or pick one from the wild picker.' };
-      return true;
-    }
-
-    const chosen = tile.wild ? wildLetter.toUpperCase() : tile.letter;
-    this.draftTokens.push({
-      letter: chosen,
-      source: 'case',
-      sourceId: tile.id,
-      heat: 0,
-      wild: tile.wild,
-      double: tile.double,
-    });
-    this.pendingWildTileId = null;
-    return true;
+    return addCaseTileToDraft(this, tileId, wildLetter);
   }
 
-  /**
-   * Type a letter A–Z directly on the keyboard:
-   * - If a Wild slug is waiting for a letter, assign it immediately.
-   * - Otherwise smartly pull from Press Bed (hottest first) or Type Case.
-   */
   typeLetter(rawChar) {
-    if (this.status !== 'playing') return { ok: false, reason: 'Round finished' };
-    const ch = rawChar.toUpperCase();
-    if (!/^[A-Z]$/.test(ch)) return { ok: false, reason: '' };
-    if (this.draftTokens.length >= RULES.maxWordLength) {
-      return { ok: false, reason: `Press rail holds at most ${RULES.maxWordLength} letters` };
-    }
-
-    if (this.pendingWildTileId !== null) {
-      const ok = this.addCaseTile(this.pendingWildTileId, ch);
-      return { ok, source: 'case', wild: true };
-    }
-
-    const { bed, tray } = this.getUsedSourceIds();
-    const bedCandidate = this.currentSlots
-      .filter((s) => !bed.has(s.id) && s.letter === ch)
-      .sort((a, b) => b.heat - a.heat || a.index - b.index)[0];
-
-    const exactCaseCandidate = this.caseTiles
-      .filter((t) => !tray.has(t.id) && !t.wild && t.letter === ch)
-      .sort((a, b) => Number(b.double) - Number(a.double))[0];
-
-    const wildCandidate = this.caseTiles.find((t) => !tray.has(t.id) && t.wild);
-
-    // Pick according to preference (default: inherit hot bed letters first, unless already 2+ inherited and user toggled Tab)
-    const first = this.preferBedOnType ? bedCandidate : exactCaseCandidate;
-    const second = this.preferBedOnType ? exactCaseCandidate : bedCandidate;
-
-    if (first) {
-      if (first === bedCandidate) {
-        this.addBedSlot(first.id);
-        return { ok: true, source: 'bed' };
-      }
-      this.addCaseTile(first.id);
-      return { ok: true, source: 'case' };
-    }
-    if (second) {
-      if (second === bedCandidate) {
-        this.addBedSlot(second.id);
-        return { ok: true, source: 'bed' };
-      }
-      this.addCaseTile(second.id);
-      return { ok: true, source: 'case' };
-    }
-    if (wildCandidate) {
-      this.addCaseTile(wildCandidate.id, ch);
-      return { ok: true, source: 'case', wild: true };
-    }
-
-    this.feedback = {
-      kind: 'warn',
-      text: `No unused "${ch}" on the Press Bed or Type Case — try another letter or Reroll Case.`,
-    };
-    return { ok: false, reason: `No "${ch}" available` };
+    return resolveTypedLetter(this, rawChar);
   }
 
   removeDraftAt(index) {
-    if (index < 0 || index >= this.draftTokens.length) return false;
-    this.draftTokens.splice(index, 1);
-    this.pendingWildTileId = null;
-    return true;
+    return removeDraftTokenAt(this, index);
   }
 
   popDraft() {
-    if (this.pendingWildTileId !== null) {
-      this.pendingWildTileId = null;
-      return true;
-    }
-    if (this.draftTokens.length === 0) return false;
-    this.draftTokens.pop();
-    return true;
+    return popDraftToken(this);
   }
 
   clearDraft() {
@@ -250,12 +146,7 @@ export class BoardState {
 
   toggleSourcePreference() {
     this.preferBedOnType = !this.preferBedOnType;
-    this.feedback = {
-      kind: 'info',
-      text: this.preferBedOnType
-        ? 'Typing pulls Inherited Press Bed letters first (press Tab to switch).'
-        : 'Typing pulls Type Case tiles first (press Tab to switch).',
-    };
+    this.feedback = formatSourcePreferenceFeedback(this.preferBedOnType);
   }
 
   shuffleCase() {
@@ -279,7 +170,7 @@ export class BoardState {
       () => this.uid(),
       Math.min(2, keepWilds),
     );
-    this.feedback = { kind: 'info', text: `Fresh 8-tile Type Case dealt (${this.inkTokens} Ink left).` };
+    this.feedback = formatRerollFeedback(this.inkTokens);
     return true;
   }
 
@@ -293,10 +184,7 @@ export class BoardState {
     this.draftTokens = hint.tokens.map((t) => ({ ...t }));
     this.pendingWildTileId = null;
     this.hintsUsed += 1;
-    this.feedback = {
-      kind: 'info',
-      text: `Press Assist drafted "${hint.word}" (${hint.analysis.mutation.label}, est. +${hint.score.totalPoints} pts). Press Enter to print!`,
-    };
+    this.feedback = formatHintFeedback(hint);
     return hint;
   }
 
@@ -361,7 +249,6 @@ export class BoardState {
       this.bestWordEntry = ledgerEntry;
     }
 
-    // Apply Press Order perks (+1 Ink capped at maxInkTokens, +1 Turn, or +1 Brass Wild)
     const currentWilds = this.caseTiles.filter((t) => !analysis.usedCaseIds.has(t.id) && t.wild).length;
     let bonusWilds = analysis.quenchedSlots.length > 0 && currentWilds < 1 ? 1 : 0;
     const perkNotes = [];
@@ -379,7 +266,6 @@ export class BoardState {
       }
     }
 
-    // Rotate completed orders out and draw replacements
     const completedIds = new Set(completedOrders.map((o) => o.id));
     this.recentApprovedOrderIds = completedIds;
     if (completedOrders.length > 0) {
@@ -392,10 +278,8 @@ export class BoardState {
       });
     }
 
-    // Advance Press Bed letters (inherited heat +1, new case tiles enter at heat 1)
     this.currentSlots = buildNextPressSlots(this.draftTokens, this.currentSlots, () => this.uid());
 
-    // Replace spent Case tiles, ensuring playability and minting bonus Wilds from Quenches
     this.caseTiles = refillCaseAfterPrint(
       this.caseTiles,
       analysis.usedCaseIds,
@@ -407,7 +291,6 @@ export class BoardState {
       bonusWilds,
     );
 
-    // Check Forge Rush stage promotion
     let promotedStage = null;
     if (this.modeId === 'rush') {
       const rush = advanceRushStage(this.score, this.rushStageIndex);
@@ -421,27 +304,7 @@ export class BoardState {
     this.draftTokens = [];
     this.pendingWildTileId = null;
 
-    // Compose full accessible announcement + concise single-line bar hint (avoid duplicating the burst banner)
-    const parts = [`Printed ${analysis.word} · ${analysis.mutation.label} (${scoreDetail.combinedMultiplier}x) → +${scoreDetail.totalPoints} pts`];
-    if (scoreDetail.quenchPoints > 0) {
-      parts.push(`QUENCH BURST +${scoreDetail.quenchPoints} & Wild Slug forged!`);
-    }
-    if (completedOrders.length > 0) {
-      parts.push(`Stamped ${completedOrders.map((o) => o.title).join(', ')} (${perkNotes.join(', ')})`);
-    }
-    if (promotedStage) {
-      parts.push(`Promoted past ${promotedStage.name}!`);
-    }
-    const barLead = completedOrders.length > 0
-      ? `Stamped ${completedOrders.map((o) => o.title).join(', ')} (${perkNotes.join(', ')})`
-      : promotedStage
-        ? `Promoted past ${promotedStage.name}`
-        : `Printed ${analysis.word}`;
-    this.feedback = {
-      kind: 'success',
-      text: parts.join(' — '),
-      bar: `${barLead} · Keep 2+ letters from ${analysis.word} for your next word.`,
-    };
+    this.feedback = formatPrintFeedback(analysis, scoreDetail, completedOrders, perkNotes, promotedStage);
 
     if (this.turnsLeft <= 0 || (this.modeId === 'rush' && this.rushClearedAll)) {
       this.status = 'ended';

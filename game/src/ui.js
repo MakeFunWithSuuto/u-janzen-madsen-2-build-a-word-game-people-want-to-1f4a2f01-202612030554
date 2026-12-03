@@ -1,13 +1,14 @@
 /**
- * Complete DOM renderer and interactive UI controller for TYPEWELD:
+ * Interactive Press Desk renderer and click controller for TYPEWELD:
  * Renders the top press header, 3 active Press Order slips, beveled Press Bed
- * with Heat pip gauges, Composing Stick with live rule/score preview, 8-tile Type Case,
- * Wild letter picker, Proof Sheet ledger, illustrated How-to-Play plate, and End Summary.
+ * with Heat pip gauges, Composing Stick with live rule/score preview, and 8-tile Type Case.
+ * Delegates Proof Sheet and modal overlays to ui-proof-sheet.js and ui-modals.js.
  */
 
 import { GAME_TITLE, HEAT_TIERS, LETTER_VALUES, RULES } from './config.js';
 import { MODES, RUSH_STAGES } from './modes.js';
-import { getRankProgress } from './scoring.js';
+import { renderEndOverlay, renderHowToOverlay } from './ui-modals.js';
+import { renderProofSheet } from './ui-proof-sheet.js';
 
 const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
 
@@ -41,13 +42,25 @@ export class PressUI {
     this.statusEl = statusEl;
     this.handlers = handlers;
     this.helpOpen = false;
-    this.hidePlaceholder = false;
+    this.celebrating = false;
+    this.celebrateTimer = null;
     this.shakeTimer = null;
     this.bindDelegatedClicks();
   }
 
   announce(text) {
     if (this.statusEl) this.statusEl.textContent = text;
+  }
+
+  setCelebrating(active, autoClearMs = 0, onClear = null) {
+    clearTimeout(this.celebrateTimer);
+    this.celebrating = Boolean(active);
+    if (active && autoClearMs > 0) {
+      this.celebrateTimer = setTimeout(() => {
+        this.celebrating = false;
+        if (onClear) onClear();
+      }, autoClearMs);
+    }
   }
 
   triggerShake() {
@@ -180,16 +193,18 @@ export class PressUI {
 
   renderPressBed(board) {
     const { bed } = board.getUsedSourceIds();
+    const firstTurnIdle = board.totalTurnsPlayed === 0 && board.draftTokens.length === 0;
     const tilesHtml = board.currentSlots
-      .map((slot) => {
+      .map((slot, idx) => {
         const picked = bed.has(slot.id);
         const tier = HEAT_TIERS[slot.heat] || HEAT_TIERS[1];
         const quenchTag = slot.heat >= RULES.quenchHeatThreshold && !picked
           ? `<span class="quench-hint" title="Drop next turn to Quench for +${tier.quenchPoints}">Drop +${tier.quenchPoints}</span>`
           : '';
+        const guideClass = firstTurnIdle && idx === 0 ? 'first-turn-guide' : '';
         return `
           <button
-            class="slug bed-slug ${heatClass(slot.heat)} ${picked ? 'picked' : ''} ${slot.justHeated ? 'just-heated' : ''}"
+            class="slug bed-slug ${heatClass(slot.heat)} ${picked ? 'picked' : ''} ${slot.justHeated ? 'just-heated' : ''} ${guideClass}"
             data-action="pick-bed"
             data-id="${slot.id}"
             type="button"
@@ -209,7 +224,7 @@ export class PressUI {
       <section class="press-bed" aria-label="Current word on Press Bed">
         <div class="section-head">
           <span class="section-title">Current Word on Press Bed</span>
-          <span class="section-note">Keep 2+ letters to heat H1→H4 (+0.15x–0.5x) · Drop H3/H4 to Quench</span>
+          <span class="section-note">Keep 2+ to heat (H1→H4) · Drop H3/H4 to Quench</span>
         </div>
         <div class="press-bed-slots">${tilesHtml}</div>
       </section>
@@ -219,6 +234,7 @@ export class PressUI {
   renderComposingStick(board, preview) {
     const { analysis, score, ordersHit } = preview;
     const hasDraft = board.draftTokens.length > 0;
+    const isBursting = this.celebrating && !hasDraft;
     const keptOk = analysis.inheritedCount >= RULES.minInherited;
     const caseOk = analysis.caseCount >= RULES.minCaseUsed;
     const lenOk = analysis.word.length >= RULES.minWordLength;
@@ -226,7 +242,7 @@ export class PressUI {
 
     let stickSlots = '';
     if (!hasDraft) {
-      stickSlots = this.hidePlaceholder
+      stickSlots = isBursting
         ? '<div class="stick-placeholder" aria-hidden="true">&nbsp;</div>'
         : '<div class="stick-placeholder">Type A–Z or click tiles above & below to weld your next word</div>';
     } else {
@@ -285,10 +301,13 @@ export class PressUI {
           ? 'fb-warn'
           : 'fb-info';
 
-    const ruleChipsHtml = hasDraft && keptOk && caseOk
-      ? ''
-      : `<span class="rule-chip ${keptOk ? 'ok' : ''}">${keptOk ? '✓' : '○'} Kept ${analysis.inheritedCount}/${RULES.minInherited}+</span>
+    let ruleChipsHtml = '';
+    if (isBursting) {
+      ruleChipsHtml = `<span class="celebration-pill">Impression #${board.totalTurnsPlayed} stamped</span>`;
+    } else if (!(hasDraft && keptOk && caseOk)) {
+      ruleChipsHtml = `<span class="rule-chip ${keptOk ? 'ok' : ''}">${keptOk ? '✓' : '○'} Kept ${analysis.inheritedCount}/${RULES.minInherited}+</span>
          <span class="rule-chip ${caseOk ? 'ok' : ''}">${caseOk ? '✓' : '○'} Case ${analysis.caseCount}/${RULES.minCaseUsed}+</span>`;
+    }
 
     return `
       <section class="composing-stick" aria-label="Composing Stick draft area">
@@ -318,13 +337,15 @@ export class PressUI {
 
   renderTypeCase(board) {
     const { tray } = board.getUsedSourceIds();
+    const firstTurnIdle = board.totalTurnsPlayed === 0 && board.draftTokens.length === 0;
     const tilesHtml = board.caseTiles
-      .map((tile) => {
+      .map((tile, idx) => {
         const used = tray.has(tile.id);
         const pending = board.pendingWildTileId === tile.id;
+        const guideClass = firstTurnIdle && idx === 0 ? 'first-turn-guide' : '';
         return `
           <button
-            class="slug case-slug ${tile.wild ? 'wild-slug' : ''} ${tile.double ? 'double-slug' : ''} ${used ? 'picked' : ''} ${pending ? 'pending-wild' : ''}"
+            class="slug case-slug ${tile.wild ? 'wild-slug' : ''} ${tile.double ? 'double-slug' : ''} ${used ? 'picked' : ''} ${pending ? 'pending-wild' : ''} ${guideClass}"
             data-action="pick-case"
             data-id="${tile.id}"
             type="button"
@@ -352,7 +373,7 @@ export class PressUI {
     return `
       <section class="type-case" aria-label="8-tile Type Case">
         <div class="section-head">
-          <span class="section-title">Type Case (Spend 1+ tiles)</span>
+          <span class="section-title">Type Case · Spend 1+</span>
           <div class="case-controls">
             <button class="btn-case" data-action="reroll" type="button" ${board.inkTokens <= 0 ? 'disabled' : ''}>
               Reroll case (-1 Ink)
@@ -364,236 +385,6 @@ export class PressUI {
         <div class="case-grid">${tilesHtml}</div>
         ${wildPicker}
       </section>
-    `;
-  }
-
-  renderProofSheet(board) {
-    const entries = board.ledger.slice().reverse();
-    const rowsHtml = entries
-      .map((item) => {
-        if (item.isSeed) {
-          return `
-            <div class="ledger-row seed-row">
-              <span class="ledger-turn">SEED</span>
-              <strong class="ledger-word">${escapeHtml(item.word)}</strong>
-              <span class="ledger-tag seed-tag">Start</span>
-              <span class="ledger-pts">—</span>
-            </div>
-          `;
-        }
-        const mut = item.mutation;
-        const extras = [];
-        if (item.quenchPoints > 0) extras.push(`Q+${item.quenchPoints}`);
-        if (item.orders && item.orders.length > 0) extras.push(`★${item.orders.length}`);
-        return `
-          <div class="ledger-row">
-            <span class="ledger-turn">#${item.turn}</span>
-            <strong class="ledger-word">${escapeHtml(item.word)}</strong>
-            <span class="ledger-tag" style="color:${mut.accent};border-color:${mut.accent}">${mut.label} ${item.multiplier}x</span>
-            <span class="ledger-pts">
-              <strong>+${item.points}</strong>
-              ${extras.length ? `<em class="ledger-extra">${extras.join(' ')}</em>` : ''}
-            </span>
-          </div>
-        `;
-      })
-      .join('');
-
-    // Fill upcoming turns with faint ruled letterpress lines up to the live turn cap (including bonus turns)
-    const totalTurns = board.totalTurnsPlayed + board.turnsLeft;
-    const futureRows = [];
-    for (let t = board.totalTurnsPlayed + 1; t <= totalTurns; t += 1) {
-      futureRows.push(`
-        <div class="ledger-row future-row" aria-hidden="true">
-          <span class="ledger-turn">#${t}</span>
-          <span class="ledger-placeholder">${t === board.totalTurnsPlayed + 1 ? 'Next impression…' : '—'}</span>
-          <span></span>
-          <span class="ledger-pts-empty">·</span>
-        </div>
-      `);
-    }
-    const ledgerHtml = `${futureRows.reverse().join('')}${rowsHtml}`;
-
-    const rankProg = getRankProgress(board.score);
-    const rankNextText = rankProg.next
-      ? `Next ${rankProg.next.seal}: ${rankProg.next.minScore.toLocaleString('en-US')}`
-      : 'Top Rank Reached';
-
-    return `
-      <aside class="proof-sheet" aria-label="Printed Proof Sheet ledger">
-        <div class="proof-head">
-          <h2>Proof Sheet</h2>
-          <span class="proof-count">${board.totalTurnsPlayed} printed</span>
-        </div>
-        <div class="proof-ledger">${ledgerHtml}</div>
-        <div class="proof-rank-bar" aria-label="Printer rank progress">
-          <div class="rank-bar-head">
-            <span class="rank-bar-now"><strong style="color:${rankProg.current.color}">${rankProg.current.seal}</strong> ${escapeHtml(rankProg.current.title)}</span>
-            <span class="rank-bar-next">${rankNextText}</span>
-          </div>
-          <div class="rank-bar-track"><div class="rank-bar-fill" style="width:${rankProg.percent}%;background:${rankProg.current.color}"></div></div>
-        </div>
-        <div class="proof-summary-strip" aria-label="Round totals">
-          <span>Quenches <strong>${board.quenchesTotal}</strong></span>
-          <span>Orders <strong>${board.ordersCompleted}</strong></span>
-          <span>Peak <strong>${board.peakMultiplier}x</strong></span>
-        </div>
-        <div class="proof-keys">
-          <span><strong>Type A–Z</strong> or <strong>Click</strong> tiles · <strong>Enter</strong> Print · <strong>?</strong> Rules</span>
-        </div>
-      </aside>
-    `;
-  }
-
-  renderHowToOverlay(board) {
-    return `
-      <div class="modal-backdrop howto-backdrop" role="dialog" aria-modal="true" aria-label="How to play TYPEWELD">
-        <div class="howto-card">
-          <div class="howto-header">
-            <div>
-              <div class="howto-kicker">ORIGINAL LETTERPRESS WORD GAME</div>
-              <h2 class="howto-title">TYPEWELD</h2>
-              <p class="howto-tagline">Keep letters to heat them up. Spend fresh type to weld new words. Quench hot letters for explosive bursts.</p>
-            </div>
-            <div class="howto-example" aria-label="Example move from STONE to POSTER">
-              <div class="ex-label">Live Wordplay Example</div>
-              <div class="ex-row">
-                <span class="mini-slug m-warm">S<small>H2</small></span>
-                <span class="mini-slug m-cold">T<small>H1</small></span>
-                <span class="mini-slug m-cold">O<small>H1</small></span>
-                <span class="mini-slug m-drop">N</span>
-                <span class="mini-slug m-cold">E<small>H1</small></span>
-                <span class="ex-plus">+</span>
-                <span class="mini-slug m-case">P</span>
-                <span class="mini-slug m-case">R</span>
-              </div>
-              <div class="ex-arrow">▼ Keep S,T,O,E (reordered) + Spend P,R from Type Case</div>
-              <div class="ex-row">
-                <span class="mini-slug m-case">P</span>
-                <span class="mini-slug m-warm">O<small>H2</small></span>
-                <span class="mini-slug m-hot">S<small>H3</small></span>
-                <span class="mini-slug m-warm">T<small>H2</small></span>
-                <span class="mini-slug m-warm">E<small>H2</small></span>
-                <span class="mini-slug m-case">R</span>
-                <span class="ex-badge">RECAST 1.8x · +395 pts</span>
-              </div>
-            </div>
-          </div>
-
-          <div class="howto-pillars">
-            <div class="pillar">
-              <div class="pillar-num">1</div>
-              <h3>Keep &amp; Heat Up</h3>
-              <p>Carry <strong>2+ letters</strong> from the Press Bed. Kept letters heat up (<strong>H1 → H4</strong>) to boost multiplier.</p>
-            </div>
-            <div class="pillar">
-              <div class="pillar-num">2</div>
-              <h3>Spend &amp; Weld</h3>
-              <p>Add <strong>1+ Type Case tiles</strong> to forge a new word — larger reshapes earn up to <strong>1.8x</strong>.</p>
-            </div>
-            <div class="pillar">
-              <div class="pillar-num">3</div>
-              <h3>Quench Hot Letters</h3>
-              <p>Drop a <strong>Hot (H3/H4)</strong> letter for a <strong>+140/+260 Quench</strong> burst &amp; a <strong>Wild ★</strong>.</p>
-            </div>
-          </div>
-
-          <div class="howto-controls-bar">
-            <span><strong>Play:</strong> Type A–Z or click tiles · <strong>Enter</strong> Print · <strong>Backspace</strong> Undo · <strong>Esc</strong> Clear · <strong>Tab</strong> Bed/Case · <strong>Space</strong> Shuffle</span>
-          </div>
-
-          <div class="howto-footer">
-            <button class="btn-primary ready howto-play-btn" data-action="close-help" type="button">
-              Start Printing (${escapeHtml(MODES[board.modeId].label)})
-            </button>
-            <span class="howto-mode-note">Switch modes anytime in the top bar: <strong>Proof Run</strong> · <strong>Daily</strong> · <strong>Forge Rush</strong></span>
-          </div>
-        </div>
-      </div>
-    `;
-  }
-
-  renderEndOverlay(board) {
-    const summary = board.getSummary();
-    const printed = summary.ledger.filter((e) => !e.isSeed);
-    const bestTurn = summary.bestWord ? summary.bestWord.turn : -1;
-    const renderRow = (e) => {
-      const isBest = e.turn === bestTurn;
-      return `
-        <tr class="${isBest ? 'best-row' : ''}">
-          <td>#${e.turn}</td>
-          <td class="end-word">${escapeHtml(e.word)}${isBest ? ' <span class="best-badge">BEST</span>' : ''}</td>
-          <td><span class="end-mut" style="color:${e.mutation.accent}">${e.mutation.label} ${e.multiplier}x</span></td>
-          <td class="end-q">${e.quenchPoints > 0 ? `+${e.quenchPoints}` : '—'}</td>
-          <td class="end-pts">+${e.points}</td>
-        </tr>
-      `;
-    };
-
-    const useTwoCols = printed.length > 9;
-    const mid = Math.ceil(printed.length / 2);
-    const leftRows = (useTwoCols ? printed.slice(0, mid) : printed).map(renderRow).join('');
-    const rightRows = useTwoCols ? printed.slice(mid).map(renderRow).join('') : '';
-
-    const bonusTurns = Math.max(0, summary.wordsPrinted - summary.mode.turns);
-    const bonusNote = bonusTurns > 0 ? ` (+${bonusTurns} bonus turns)` : '';
-    const rankMark = summary.rank.minScore > 0 ? ` · ${summary.rank.seal} Rank (${summary.rank.minScore.toLocaleString('en-US')}+)` : '';
-
-    return `
-      <div class="modal-backdrop end-backdrop" role="dialog" aria-modal="true" aria-label="Edition Complete Summary">
-        <div class="end-card ${useTwoCols ? 'end-card-wide' : ''}">
-          <div class="end-header">
-            <div class="rank-seal" style="border-color:${summary.rank.color};color:${summary.rank.color}">
-              <span class="seal-grade">${summary.rank.seal}</span>
-              <span class="seal-sub">RANK</span>
-            </div>
-            <div class="end-title-group">
-              <div class="end-kicker">${escapeHtml(summary.mode.label)} · ${escapeHtml(summary.modeBadge)}</div>
-              <h2 class="end-headline">${escapeHtml(summary.rank.title)}</h2>
-              <p class="end-sub">Seed word <strong>${escapeHtml(board.seedWord)}</strong> forged across ${summary.wordsPrinted} words${bonusNote}${rankMark}</p>
-            </div>
-            <div class="end-total-box">
-              <span>FINAL SCORE</span>
-              <strong>${summary.score.toLocaleString('en-US')}</strong>
-            </div>
-          </div>
-
-          <div class="end-stats-row">
-            <div class="end-stat"><span>Best Word</span><strong>${summary.bestWord ? `${summary.bestWord.word} (+${summary.bestWord.points})` : '—'}</strong></div>
-            <div class="end-stat"><span>Avg / Word</span><strong>${summary.avgScore} pts</strong></div>
-            <div class="end-stat"><span>Quench Bursts</span><strong>${summary.quenchesTotal}</strong></div>
-            <div class="end-stat"><span>Orders Stamped</span><strong>${summary.ordersCompleted}</strong></div>
-            <div class="end-stat"><span>Recasts</span><strong>${summary.recastsTotal}</strong></div>
-          </div>
-
-          <div class="end-ledger-grid ${useTwoCols ? 'two-cols' : ''}">
-            <div class="end-ledger-wrap">
-              <table class="end-table">
-                <thead>
-                  <tr><th>#</th><th>Word</th><th>Mutation</th><th>Quench</th><th>Pts</th></tr>
-                </thead>
-                <tbody>${leftRows}</tbody>
-              </table>
-            </div>
-            ${useTwoCols ? `
-            <div class="end-ledger-wrap">
-              <table class="end-table">
-                <thead>
-                  <tr><th>#</th><th>Word</th><th>Mutation</th><th>Quench</th><th>Pts</th></tr>
-                </thead>
-                <tbody>${rightRows}</tbody>
-              </table>
-            </div>` : ''}
-          </div>
-
-          <div class="end-footer">
-            <button class="btn-primary ready" data-action="restart" type="button">Print New Edition (Enter)</button>
-            <button class="btn-secondary" data-action="start-mode" data-mode="daily" type="button">Daily Edition</button>
-            <button class="btn-secondary" data-action="start-mode" data-mode="rush" type="button">Forge Rush</button>
-            <button class="btn-ghost" data-action="open-help" type="button">How to play</button>
-          </div>
-        </div>
-      </div>
     `;
   }
 
@@ -609,10 +400,10 @@ export class PressUI {
             ${this.renderComposingStick(board, preview)}
             ${this.renderTypeCase(board)}
           </div>
-          ${this.renderProofSheet(board)}
+          ${renderProofSheet(board)}
         </main>
-        ${this.helpOpen ? this.renderHowToOverlay(board) : ''}
-        ${!this.helpOpen && board.status === 'ended' ? this.renderEndOverlay(board) : ''}
+        ${this.helpOpen ? renderHowToOverlay(board) : ''}
+        ${!this.helpOpen && board.status === 'ended' ? renderEndOverlay(board) : ''}
       </div>
     `;
   }

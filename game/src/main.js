@@ -1,19 +1,18 @@
 /**
  * TYPEWELD entry coordinator:
  * Wires the offline lexicon, BoardState session, tactile PressUI,
- * keyboard/mouse input, Web Audio foley, Canvas particle effects,
- * and deterministic ?shot= staging for screenshot capture.
+ * keyboard/mouse input, Web Audio foley, and Canvas particle effects.
+ * Loads shots.js dynamically only when ?shot= is requested.
  */
 
 import { PressAudio } from './audio.js';
 import { BoardState } from './board-state.js';
 import { PressEffects } from './effects.js';
 import { bindKeyboardInput } from './input.js';
-import { stageShotScene } from './shots.js';
 import { PressUI } from './ui.js';
 import { buildLexicon } from './lexicon.js';
 
-function bootTypeweld() {
+async function bootTypeweld() {
   const rootEl = document.getElementById('app');
   const statusEl = document.getElementById('status');
   const fxCanvas = document.getElementById('fx-canvas');
@@ -40,18 +39,21 @@ function bootTypeweld() {
 
   const ui = new PressUI(rootEl, statusEl, {
     onPickBed(slotId) {
+      ui.setCelebrating(false);
       if (board.addBedSlot(slotId)) {
         audio.playTilePick(true);
         renderAll();
       }
     },
     onPickCase(tileId) {
+      ui.setCelebrating(false);
       if (board.addCaseTile(tileId)) {
         audio.playTilePick(false);
         renderAll();
       }
     },
     onPickWildLetter(letter) {
+      ui.setCelebrating(false);
       if (board.pendingWildTileId !== null && board.addCaseTile(board.pendingWildTileId, letter)) {
         audio.playTilePick(false);
         renderAll();
@@ -77,14 +79,20 @@ function bootTypeweld() {
         res.event.scoreDetail.quenchedCount,
         res.event.completedOrders.length,
       );
-      if (res.event.ended) audio.playRoundEnd();
-      renderAll();
-      // The final word's burst would sit under the end-of-round ledger, so the ledger alone celebrates it
-      if (res.event.ended) effects.clear();
-      else handlePrintEffects(res.event);
+      if (res.event.ended) {
+        audio.playRoundEnd();
+        ui.setCelebrating(false);
+        effects.clear();
+        renderAll();
+      } else {
+        ui.setCelebrating(true, 1150, renderAll);
+        renderAll();
+        handlePrintEffects(res.event);
+      }
       ui.announce(board.feedback.text);
     },
     onClear() {
+      ui.setCelebrating(false);
       board.clearDraft();
       audio.playTileRemove();
       renderAll();
@@ -96,6 +104,7 @@ function bootTypeweld() {
       }
     },
     onReroll() {
+      ui.setCelebrating(false);
       if (board.rerollCase()) {
         audio.playReroll();
         renderAll();
@@ -110,6 +119,7 @@ function bootTypeweld() {
       renderAll();
     },
     onHint() {
+      ui.setCelebrating(false);
       const hint = board.applyHint();
       if (hint) audio.playTilePick(true);
       else audio.playInvalid();
@@ -121,6 +131,7 @@ function bootTypeweld() {
     },
     onOpenHelp() {
       ui.helpOpen = true;
+      ui.setCelebrating(false);
       effects.clear();
       renderAll();
     },
@@ -134,18 +145,21 @@ function bootTypeweld() {
     },
     onMode(modeId) {
       ui.helpOpen = false;
+      ui.setCelebrating(false);
       effects.clear();
       board.reset(modeId);
       renderAll();
     },
     onStartMode(modeId) {
       ui.helpOpen = false;
+      ui.setCelebrating(false);
       effects.clear();
       board.reset(modeId);
       renderAll();
     },
     onRestart() {
       ui.helpOpen = false;
+      ui.setCelebrating(false);
       effects.clear();
       board.reset(board.modeId);
       renderAll();
@@ -155,15 +169,16 @@ function bootTypeweld() {
   bindKeyboardInput({
     isHelpOpen: () => ui.helpOpen,
     closeHelp: () => { ui.helpOpen = false; renderAll(); },
-    toggleHelp: () => { ui.helpOpen = !ui.helpOpen; effects.clear(); renderAll(); },
+    toggleHelp: () => { ui.helpOpen = !ui.helpOpen; ui.setCelebrating(false); effects.clear(); renderAll(); },
     isRoundEnded: () => board.status === 'ended',
-    restart: () => { ui.helpOpen = false; effects.clear(); board.reset(board.modeId); renderAll(); },
-    clearDraft: () => { board.clearDraft(); audio.playTileRemove(); renderAll(); },
+    restart: () => { ui.helpOpen = false; ui.setCelebrating(false); effects.clear(); board.reset(board.modeId); renderAll(); },
+    clearDraft: () => { ui.setCelebrating(false); board.clearDraft(); audio.playTileRemove(); renderAll(); },
     popDraft: () => { if (board.popDraft()) { audio.playTileRemove(); renderAll(); } },
     toggleSourcePreference: () => { board.toggleSourcePreference(); renderAll(); },
     shuffleCase: () => { board.shuffleCase(); audio.playTilePick(false); renderAll(); },
     submitDraft: () => ui.handlers.onSubmit(),
     typeLetter: (ch) => {
+      ui.setCelebrating(false);
       const res = board.typeLetter(ch);
       if (res.ok) audio.playTilePick(res.source === 'bed');
       else audio.playInvalid();
@@ -172,15 +187,15 @@ function bootTypeweld() {
     },
   });
 
-  // Check for deterministic screenshot query (?shot=howto|play|combo|end&seed=...)
   const params = new URLSearchParams(window.location.search);
   const shot = params.get('shot');
   const seed = Number(params.get('seed') || '2026');
 
   if (shot) {
+    const { stageShotScene } = await import('./shots.js');
     const staged = stageShotScene(shot, seed, board, lexicon);
     ui.helpOpen = Boolean(staged.showHelp);
-    ui.hidePlaceholder = Boolean(staged.highlightBurst);
+    ui.setCelebrating(Boolean(staged.highlightBurst));
     renderAll();
     if (staged.highlightBurst) {
       const center = ui.getStickCenter();
@@ -195,7 +210,6 @@ function bootTypeweld() {
     }
     document.documentElement.dataset.shotReady = shot;
   } else {
-    // Normal player launch: open with the crisp How-to-Play plate over the live press desk
     ui.helpOpen = true;
     renderAll();
   }

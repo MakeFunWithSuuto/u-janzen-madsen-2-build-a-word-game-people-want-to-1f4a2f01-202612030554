@@ -368,7 +368,8 @@ html, body {
   align-items: center;
   flex-wrap: wrap;
   gap: 10px;
-  min-height: 92px;
+  padding-top: 10px;
+  min-height: 98px;
 }
 
 /* Beveled Porcelain Letter Slugs */
@@ -453,7 +454,8 @@ html, body {
 
 .bed-slug.picked,
 .case-slug.picked {
-  opacity: 0.32;
+  opacity: 0.44;
+  border-style: dashed;
   transform: translateY(3px);
   box-shadow: 0 2px 0 #7E9692;
   cursor: default;
@@ -482,13 +484,15 @@ html, body {
 
 .quench-hint {
   position: absolute;
-  top: -10px;
-  right: -6px;
+  top: -16px;
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
   background: var(--proof-crimson);
   color: #FFF;
   font-size: 9.5px;
   font-weight: 900;
-  padding: 2px 5px;
+  padding: 2px 6px;
   border-radius: 4px;
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
 }
@@ -902,6 +906,24 @@ html, body {
   border-style: dashed;
 }
 
+.ledger-row.future-row {
+  background: transparent;
+  border: 1px dashed #CFDCD9;
+  opacity: 0.7;
+  padding: 4px 8px;
+}
+
+.ledger-placeholder {
+  font-size: 11px;
+  font-style: italic;
+  color: #79948F;
+}
+
+.ledger-pts-empty {
+  color: #9CB4AF;
+  font-weight: 700;
+}
+
 .ledger-turn {
   font-size: 10.5px;
   font-weight: 800;
@@ -949,6 +971,52 @@ html, body {
   color: var(--proof-crimson);
 }
 
+.proof-rank-bar {
+  margin-top: 8px;
+  padding: 7px 9px;
+  border-radius: 7px;
+  background: #E6F0EE;
+  border: 1px solid #C6D9D5;
+}
+
+.rank-bar-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 11px;
+  margin-bottom: 5px;
+}
+
+.rank-bar-now {
+  font-weight: 800;
+  color: var(--ink-dark);
+}
+
+.rank-bar-now strong {
+  display: inline-block;
+  margin-right: 3px;
+  font-size: 12px;
+}
+
+.rank-bar-next {
+  font-weight: 700;
+  color: var(--ink-muted);
+}
+
+.rank-bar-track {
+  height: 7px;
+  border-radius: 999px;
+  background: #C9DBD7;
+  overflow: hidden;
+}
+
+.rank-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.25s ease;
+}
+
 .proof-metrics {
   margin-top: 8px;
   padding-top: 8px;
@@ -992,7 +1060,8 @@ html, body {
 .modal-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(6, 22, 20, 0.66);
+  background: rgba(6, 22, 20, 0.82);
+  backdrop-filter: blur(4px);
   display: grid;
   place-items: center;
   z-index: 50;
@@ -1177,8 +1246,15 @@ html, body {
 .howto-footer {
   display: flex;
   align-items: center;
-  gap: 10px;
+  justify-content: space-between;
+  gap: 14px;
   flex-wrap: wrap;
+}
+
+.howto-mode-note {
+  font-size: 12.5px;
+  color: #355450;
+  font-weight: 600;
 }
 
 .howto-play-btn {

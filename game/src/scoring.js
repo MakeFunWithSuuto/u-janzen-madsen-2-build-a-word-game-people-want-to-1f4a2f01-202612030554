@@ -68,3 +68,49 @@ export function getPrinterRank(score) {
   }
   return PRINTER_RANKS[PRINTER_RANKS.length - 1];
 }
+
+export function getRankProgress(score) {
+  let idx = PRINTER_RANKS.length - 1;
+  for (let i = 0; i < PRINTER_RANKS.length; i += 1) {
+    if (score >= PRINTER_RANKS[i].minScore) {
+      idx = i;
+      break;
+    }
+  }
+  const current = PRINTER_RANKS[idx];
+  const next = idx > 0 ? PRINTER_RANKS[idx - 1] : null;
+  if (!next) {
+    return { current, next: null, percent: 100, remaining: 0 };
+  }
+  const span = Math.max(1, next.minScore - current.minScore);
+  const percent = Math.max(0, Math.min(100, Math.round(((score - current.minScore) / span) * 100)));
+  return { current, next, percent, remaining: Math.max(0, next.minScore - score) };
+}
+
+export function buildEditionSummary(board, mode) {
+  const rank = getPrinterRank(board.score);
+  const printedEntries = board.ledger.filter((e) => !e.isSeed);
+  const avgScore = printedEntries.length > 0 ? Math.round(board.score / printedEntries.length) : 0;
+  const longestWord = printedEntries.reduce(
+    (best, e) => (!best || e.word.length > best.word.length ? e : best),
+    null,
+  );
+  return {
+    mode,
+    modeBadge: board.modeBadge,
+    score: board.score,
+    bestScore: Math.max(board.score, board.bestScores[board.modeId] || 0),
+    rank,
+    wordsPrinted: printedEntries.length,
+    avgScore,
+    bestWord: board.bestWordEntry,
+    longestWord,
+    quenchesTotal: board.quenchesTotal,
+    ordersCompleted: board.ordersCompleted,
+    recastsTotal: board.recastsTotal,
+    peakMultiplier: board.peakMultiplier,
+    rushStageIndex: board.rushStageIndex,
+    rushClearedAll: board.rushClearedAll,
+    ledger: board.ledger,
+  };
+}

@@ -9,10 +9,10 @@ import { RULES } from './config.js';
 import { getDailyEditionInfo } from './random.js';
 
 export const RUSH_STAGES = [
-  { stage: 1, name: 'Bronze Galley',   target: 550,  bonusTurns: 4 },
-  { stage: 2, name: 'Silver Edition',  target: 1450, bonusTurns: 4 },
-  { stage: 3, name: 'Gold Folio',      target: 2650, bonusTurns: 5 },
-  { stage: 4, name: 'Master Press',    target: 4200, bonusTurns: 0 },
+  { stage: 1, name: 'Bronze Galley',   target: 1400, bonusTurns: 4 },
+  { stage: 2, name: 'Silver Edition',  target: 3200, bonusTurns: 4 },
+  { stage: 3, name: 'Gold Folio',      target: 5600, bonusTurns: 5 },
+  { stage: 4, name: 'Master Press',    target: 8500, bonusTurns: 0 },
 ];
 
 export const MODES = {
@@ -52,4 +52,24 @@ export function resolveModeSeed(modeId, explicitSeed = null) {
   }
   const freshSeed = (Date.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0;
   return { seed: freshSeed, badge: MODES[modeId]?.shortLabel || 'Proof Run' };
+}
+
+export function advanceRushStage(score, stageIndex) {
+  let nextIndex = stageIndex;
+  let promotedStage = null;
+  let bonusTurns = 0;
+  let bonusInk = 0;
+  while (nextIndex < RUSH_STAGES.length && score >= RUSH_STAGES[nextIndex].target) {
+    promotedStage = RUSH_STAGES[nextIndex];
+    bonusTurns += promotedStage.bonusTurns;
+    bonusInk += 1;
+    nextIndex += 1;
+  }
+  return {
+    nextIndex,
+    promotedStage,
+    bonusTurns,
+    bonusInk,
+    clearedAll: nextIndex >= RUSH_STAGES.length,
+  };
 }

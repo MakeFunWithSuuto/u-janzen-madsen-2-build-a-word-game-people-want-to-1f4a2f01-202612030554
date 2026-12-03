@@ -76,20 +76,23 @@ export class PressEffects {
       s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
       return s / 4294967296;
     };
-    const palette = [color, '#FBFDFC', '#EA6B2C', '#14B89A'];
-    for (let i = 0; i < 28; i += 1) {
-      const angle = (Math.PI * 2 * i) / 28 + (rand() - 0.5) * 0.25;
-      const dist = 36 + rand() * 130;
+    const palette = [color, '#FFD67A', '#EA6B2C', '#14B89A', '#FBFDFC'];
+    for (let i = 0; i < 42; i += 1) {
+      const side = i % 2 === 0 ? -1 : 1;
+      const dx = side * (228 + rand() * 135);
+      const dy = (rand() - 0.5) * 58;
+      const angle = Math.atan2(dy, dx);
       this.particles.push({
-        x: x + Math.cos(angle) * dist,
-        y: y + Math.sin(angle) * (dist * 0.55),
+        x: x + dx,
+        y: y - 14 + dy,
         vx: 0,
         vy: 0,
-        size: 4 + rand() * 5,
+        size: 5 + rand() * 6,
         color: palette[i % palette.length],
-        life: 0.72,
+        life: 0.88,
         maxLife: 0.9,
-        shape: i % 2 === 0 ? 'diamond' : 'square',
+        shape: i % 3 === 0 ? 'streak' : i % 3 === 1 ? 'diamond' : 'square',
+        angle,
       });
     }
     this.callouts.push({
@@ -169,8 +172,13 @@ export class PressEffects {
       ctx.globalAlpha = alpha;
       ctx.fillStyle = p.color;
       ctx.translate(p.x, p.y);
-      if (p.shape === 'diamond') ctx.rotate(Math.PI / 4);
-      ctx.fillRect(-p.size / 2, -p.size / 2, p.size, p.size);
+      if (p.shape === 'streak') {
+        ctx.rotate(p.angle || 0);
+        ctx.fillRect(-p.size * 1.4, -1.6, p.size * 2.8, 3.2);
+      } else {
+        if (p.shape === 'diamond') ctx.rotate(Math.PI / 4);
+        ctx.fillRect(-p.size / 2, -p.size / 2, p.size, p.size);
+      }
       ctx.restore();
     }
 

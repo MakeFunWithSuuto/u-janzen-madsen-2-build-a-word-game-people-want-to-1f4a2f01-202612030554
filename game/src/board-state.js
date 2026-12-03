@@ -5,13 +5,14 @@
  * Forge Rush stage progression, and the complete printed Proof Sheet ledger.
  */
 
-import { LETTER_VALUES, RULES, SEED_WORDS, TILE_BAG_WEIGHTS, VOWELS } from './config.js';
-import { MODES, resolveModeSeed, RUSH_STAGES } from './modes.js';
+import { RULES, SEED_WORDS } from './config.js';
+import { advanceRushStage, MODES, resolveModeSeed } from './modes.js';
 import { analyzeDraftTokens, buildNextPressSlots, validateMove } from './morph-engine.js';
 import { createOrderDeck, evaluateActiveOrders } from './press-orders.js';
-import { createRng, pickWeighted, shuffleCopy } from './random.js';
-import { computeHeatMultiplier, getPrinterRank, scoreMove } from './scoring.js';
-import { hasEnoughMoves, pickHintMove } from './solver.js';
+import { createRng, shuffleCopy } from './random.js';
+import { buildEditionSummary, computeHeatMultiplier, scoreMove } from './scoring.js';
+import { pickHintMove } from './solver.js';
+import { dealPlayableCase, refillCaseAfterPrint } from './type-case.js';
 
 export class BoardState {
   constructor(lexicon) {
@@ -96,66 +97,15 @@ export class BoardState {
     };
     this.lastEvent = null;
 
-    this.caseTiles = this.dealPlayableCase(0);
+    this.caseTiles = dealPlayableCase(
+      this.currentSlots,
+      this.usedWords,
+      this.lexicon.words,
+      this.rng,
+      () => this.uid(),
+      0,
+    );
     return this;
-  }
-
-  createCaseTile(forceWild = false, forceDouble = false, existingLetters = null) {
-    if (forceWild) {
-      return { id: this.uid(), letter: '*', value: 25, wild: true, double: false };
-    }
-    let letter = pickWeighted(TILE_BAG_WEIGHTS, this.rng);
-    if (existingLetters) {
-      for (let tries = 0; tries < 8; tries += 1) {
-        const count = existingLetters.filter((l) => l === letter).length;
-        if (count < 2) break;
-        letter = pickWeighted(TILE_BAG_WEIGHTS, this.rng);
-      }
-    }
-    const double = forceDouble || this.rng() < 0.14;
-    return {
-      id: this.uid(),
-      letter,
-      value: LETTER_VALUES[letter] || 15,
-      wild: false,
-      double,
-    };
-  }
-
-  dealPlayableCase(bonusWilds = 0) {
-    for (let attempt = 0; attempt < 24; attempt += 1) {
-      const tiles = [];
-      let vowelCount = 0;
-      for (let i = 0; i < RULES.caseSize; i += 1) {
-        const makeWild = i < bonusWilds;
-        const lettersNow = tiles.filter((t) => !t.wild).map((t) => t.letter);
-        const tile = this.createCaseTile(makeWild, i === RULES.caseSize - 1 && !makeWild && attempt === 0, lettersNow);
-        if (!tile.wild && VOWELS.has(tile.letter)) vowelCount += 1;
-        tiles.push(tile);
-      }
-      // Guarantee at least 2 vowels in the Type Case for smooth playability
-      const vowelChoices = ['A', 'E', 'I', 'O', 'U'];
-      while (vowelCount < 2) {
-        const idx = tiles.findIndex((t) => !t.wild && !VOWELS.has(t.letter));
-        if (idx === -1) break;
-        const v = vowelChoices[Math.floor(this.rng() * vowelChoices.length)];
-        tiles[idx] = { id: this.uid(), letter: v, value: LETTER_VALUES[v], wild: false, double: tiles[idx].double };
-        vowelCount += 1;
-      }
-      if (hasEnoughMoves(this.currentSlots, tiles, this.usedWords, this.lexicon.words, 6)) {
-        return tiles;
-      }
-    }
-    // Fallback with a wild slug guaranteed playable
-    const fallback = ['A', 'E', 'R', 'S', 'T', 'N', 'L'].map((l) => ({
-      id: this.uid(),
-      letter: l,
-      value: LETTER_VALUES[l],
-      wild: false,
-      double: false,
-    }));
-    fallback.push(this.createCaseTile(true, false));
-    return fallback;
   }
 
   getUsedSourceIds() {
@@ -321,7 +271,14 @@ export class BoardState {
     this.inkTokens -= 1;
     this.clearDraft();
     const keepWilds = this.caseTiles.filter((t) => t.wild).length;
-    this.caseTiles = this.dealPlayableCase(Math.min(2, keepWilds));
+    this.caseTiles = dealPlayableCase(
+      this.currentSlots,
+      this.usedWords,
+      this.lexicon.words,
+      this.rng,
+      () => this.uid(),
+      Math.min(2, keepWilds),
+    );
     this.feedback = { kind: 'info', text: `Fresh 8-tile Type Case dealt (${this.inkTokens} Ink left).` };
     return true;
   }
@@ -404,19 +361,20 @@ export class BoardState {
       this.bestWordEntry = ledgerEntry;
     }
 
-    // Apply Press Order perks (+1 Ink, +1 Turn, or +1 Brass Wild)
-    let bonusWilds = analysis.quenchedSlots.length > 0 ? 1 : 0;
+    // Apply Press Order perks (+1 Ink capped at maxInkTokens, +1 Turn, or +1 Brass Wild)
+    const currentWilds = this.caseTiles.filter((t) => !analysis.usedCaseIds.has(t.id) && t.wild).length;
+    let bonusWilds = analysis.quenchedSlots.length > 0 && currentWilds < 1 ? 1 : 0;
     const perkNotes = [];
     for (let i = 0; i < completedOrders.length; i += 1) {
       const ord = completedOrders[i];
       if (ord.perkType === 'ink') {
-        this.inkTokens += 1;
+        this.inkTokens = Math.min(RULES.maxInkTokens, this.inkTokens + 1);
         perkNotes.push('+1 Ink');
       } else if (ord.perkType === 'turn') {
         this.turnsLeft += 1;
         perkNotes.push('+1 Turn');
       } else if (ord.perkType === 'wild') {
-        bonusWilds += 1;
+        if (currentWilds + bonusWilds < 2) bonusWilds += 1;
         perkNotes.push('+1 Wild');
       }
     }
@@ -438,48 +396,26 @@ export class BoardState {
     this.currentSlots = buildNextPressSlots(this.draftTokens, this.currentSlots, () => this.uid());
 
     // Replace spent Case tiles, ensuring playability and minting bonus Wilds from Quenches
-    const remainingTiles = this.caseTiles.filter((t) => !analysis.usedCaseIds.has(t.id));
-    const needed = RULES.caseSize - remainingTiles.length;
-    let mintedWilds = bonusWilds;
-    const freshTiles = remainingTiles.slice();
-    for (let i = 0; i < needed; i += 1) {
-      if (mintedWilds > 0) {
-        freshTiles.push(this.createCaseTile(true, false));
-        mintedWilds -= 1;
-      } else {
-        const lettersNow = freshTiles.filter((t) => !t.wild).map((t) => t.letter);
-        freshTiles.push(this.createCaseTile(false, false, lettersNow));
-      }
-    }
-    // If a Quench earned a Wild when all slots were somehow non-wild, upgrade the lowest-value tile
-    if (mintedWilds > 0 && freshTiles.every((t) => !t.wild)) {
-      freshTiles[freshTiles.length - 1] = this.createCaseTile(true, false);
-    }
-
-    // Guarantee the player still has legal moves with the refreshed case
-    if (hasEnoughMoves(this.currentSlots, freshTiles, this.usedWords, this.lexicon.words, 4)) {
-      this.caseTiles = freshTiles;
-    } else {
-      const existingWilds = Math.max(1, freshTiles.filter((t) => t.wild).length);
-      this.caseTiles = this.dealPlayableCase(Math.min(2, existingWilds));
-    }
+    this.caseTiles = refillCaseAfterPrint(
+      this.caseTiles,
+      analysis.usedCaseIds,
+      this.currentSlots,
+      this.usedWords,
+      this.lexicon.words,
+      this.rng,
+      () => this.uid(),
+      bonusWilds,
+    );
 
     // Check Forge Rush stage promotion
     let promotedStage = null;
     if (this.modeId === 'rush') {
-      while (
-        this.rushStageIndex < RUSH_STAGES.length &&
-        this.score >= RUSH_STAGES[this.rushStageIndex].target
-      ) {
-        const cleared = RUSH_STAGES[this.rushStageIndex];
-        promotedStage = cleared;
-        this.turnsLeft += cleared.bonusTurns;
-        this.inkTokens += 1;
-        this.rushStageIndex += 1;
-        if (this.rushStageIndex >= RUSH_STAGES.length) {
-          this.rushClearedAll = true;
-        }
-      }
+      const rush = advanceRushStage(this.score, this.rushStageIndex);
+      promotedStage = rush.promotedStage;
+      this.rushStageIndex = rush.nextIndex;
+      this.turnsLeft += rush.bonusTurns;
+      this.inkTokens = Math.min(RULES.maxInkTokens, this.inkTokens + rush.bonusInk);
+      if (rush.clearedAll) this.rushClearedAll = true;
     }
 
     this.draftTokens = [];
@@ -531,30 +467,6 @@ export class BoardState {
   }
 
   getSummary() {
-    const rank = getPrinterRank(this.score);
-    const printedEntries = this.ledger.filter((e) => !e.isSeed);
-    const avgScore = printedEntries.length > 0 ? Math.round(this.score / printedEntries.length) : 0;
-    const longestWord = printedEntries.reduce(
-      (best, e) => (!best || e.word.length > best.word.length ? e : best),
-      null,
-    );
-    return {
-      mode: MODES[this.modeId],
-      modeBadge: this.modeBadge,
-      score: this.score,
-      bestScore: Math.max(this.score, this.bestScores[this.modeId] || 0),
-      rank,
-      wordsPrinted: printedEntries.length,
-      avgScore,
-      bestWord: this.bestWordEntry,
-      longestWord,
-      quenchesTotal: this.quenchesTotal,
-      ordersCompleted: this.ordersCompleted,
-      recastsTotal: this.recastsTotal,
-      peakMultiplier: this.peakMultiplier,
-      rushStageIndex: this.rushStageIndex,
-      rushClearedAll: this.rushClearedAll,
-      ledger: this.ledger,
-    };
+    return buildEditionSummary(this, MODES[this.modeId]);
   }
 }

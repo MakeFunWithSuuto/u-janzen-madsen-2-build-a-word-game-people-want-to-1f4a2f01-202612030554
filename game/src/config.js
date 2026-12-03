@@ -14,6 +14,7 @@ export const RULES = {
   caseSize: 8,
   defaultTurns: 10,
   startingInkTokens: 2,
+  maxInkTokens: 5,
   maxHeat: 4,
   quenchHeatThreshold: 3,
 };
@@ -37,10 +38,10 @@ export const BRASS_LETTERS = new Set(['J', 'K', 'Q', 'V', 'W', 'X', 'Y', 'Z']);
 
 /** Heat tempering tiers earned by carrying a letter across consecutive turns. */
 export const HEAT_TIERS = {
-  1: { name: 'Cold',   badge: '1x', heatBonus: 0.0,  quenchPoints: 0,   color: '#94A8A4' },
-  2: { name: 'Warm',   badge: '2x', heatBonus: 0.15, quenchPoints: 0,   color: '#E6A82E' },
-  3: { name: 'Hot',    badge: '3x', heatBonus: 0.30, quenchPoints: 140, color: '#EA6B2C' },
-  4: { name: 'Molten', badge: '4x', heatBonus: 0.50, quenchPoints: 260, color: '#DC3F47' },
+  1: { name: 'Cold',   badge: 'H1', heatBonus: 0.0,  quenchPoints: 0,   color: '#94A8A4' },
+  2: { name: 'Warm',   badge: 'H2', heatBonus: 0.15, quenchPoints: 0,   color: '#E6A82E' },
+  3: { name: 'Hot',    badge: 'H3', heatBonus: 0.30, quenchPoints: 140, color: '#EA6B2C' },
+  4: { name: 'Molten', badge: 'H4', heatBonus: 0.50, quenchPoints: 260, color: '#DC3F47' },
 };
 
 /** Five auto-detected wordplay mutations with distinct multipliers and descriptions. */
@@ -87,12 +88,12 @@ export const MUTATIONS = {
   },
 };
 
-/** End-of-round Printer Rank stamps awarded on the Proof Summary. */
+/** End-of-round Printer Rank stamps calibrated to 10-turn Proof Run scoring. */
 export const PRINTER_RANKS = [
-  { minScore: 4800, title: 'Grand Typographer', seal: 'S',  color: '#E6A82E' },
-  { minScore: 3200, title: 'Master Printer',    seal: 'A',  color: '#14B89A' },
-  { minScore: 2000, title: 'Senior Typesetter', seal: 'B',  color: '#3B9BD9' },
-  { minScore: 1000, title: 'Journeyman',        seal: 'C',  color: '#B589D6' },
+  { minScore: 8500, title: 'Grand Typographer', seal: 'S',  color: '#E6A82E' },
+  { minScore: 6200, title: 'Master Printer',    seal: 'A',  color: '#14B89A' },
+  { minScore: 4000, title: 'Senior Typesetter', seal: 'B',  color: '#3B9BD9' },
+  { minScore: 2200, title: 'Journeyman',        seal: 'C',  color: '#B589D6' },
   { minScore: 0,    title: 'Apprentice',        seal: 'D',  color: '#8EA5A0' },
 ];
 

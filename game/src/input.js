@@ -1,53 +1,64 @@
-// Keyboard and pointer input. Held keys give a steering direction; one-shot presses (start or
-// restart, pause) are queued as bit flags and taken once by the loop, so a press between two
-// frames is never lost and never counted twice.
+/**
+ * Unified keyboard and pointer input binding for TYPEWELD:
+ * Supports frictionless A–Z typing, Backspace, Enter, Escape, Tab (source toggle),
+ * Space (shuffle Type Case), H/? (How to Play), M (mute), and R (restart).
+ */
 
-export const ACTION_CONFIRM = 1;
-export const ACTION_PAUSE = 2;
+export function bindKeyboardInput(actions) {
+  function onKeyDown(event) {
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    const key = event.key;
 
-const LEFT = new Set(['ArrowLeft', 'KeyA']);
-const RIGHT = new Set(['ArrowRight', 'KeyD']);
-const CONFIRM = new Set(['Space', 'Enter']);
-const PAUSE = new Set(['KeyP', 'Escape']);
+    if (key === 'Escape') {
+      event.preventDefault();
+      if (actions.isHelpOpen()) {
+        actions.closeHelp();
+      } else {
+        actions.clearDraft();
+      }
+      return;
+    }
 
-export function createInput(target) {
-  let left = false;
-  let right = false;
-  let actions = 0;
+    if (key === '?' || (key.toLowerCase() === 'h' && actions.isHelpOpen())) {
+      event.preventDefault();
+      actions.toggleHelp();
+      return;
+    }
 
-  window.addEventListener('keydown', (event) => {
-    if (LEFT.has(event.code)) left = true;
-    else if (RIGHT.has(event.code)) right = true;
-    else if (CONFIRM.has(event.code)) {
-      if (!event.repeat) actions |= ACTION_CONFIRM;
-    } else if (PAUSE.has(event.code)) {
-      if (!event.repeat) actions |= ACTION_PAUSE;
-    } else return;
-    event.preventDefault();
-  });
-  window.addEventListener('keyup', (event) => {
-    if (LEFT.has(event.code)) left = false;
-    else if (RIGHT.has(event.code)) right = false;
-  });
-  // A key released while the tab is hidden never sends keyup: let go of everything on blur.
-  window.addEventListener('blur', () => {
-    left = false;
-    right = false;
-  });
-  target.addEventListener('pointerdown', () => {
-    actions |= ACTION_CONFIRM;
-  });
+    if (actions.isHelpOpen()) {
+      if (key === 'Enter' || key === ' ') {
+        event.preventDefault();
+        actions.closeHelp();
+      }
+      return;
+    }
 
-  return {
-    /** -1 for left, 1 for right, 0 for neither or both. */
-    direction() {
-      return (right ? 1 : 0) - (left ? 1 : 0);
-    },
-    /** The one-shot presses since the last call, as ACTION_* flags. */
-    takeActions() {
-      const taken = actions;
-      actions = 0;
-      return taken;
-    },
-  };
+    if (actions.isRoundEnded()) {
+      if (key === 'Enter' || key.toLowerCase() === 'r') {
+        event.preventDefault();
+        actions.restart();
+      }
+      return;
+    }
+
+    if (key === 'Enter') {
+      event.preventDefault();
+      actions.submitDraft();
+    } else if (key === 'Backspace') {
+      event.preventDefault();
+      actions.popDraft();
+    } else if (key === 'Tab') {
+      event.preventDefault();
+      actions.toggleSourcePreference();
+    } else if (key === ' ') {
+      event.preventDefault();
+      actions.shuffleCase();
+    } else if (/^[a-zA-Z]$/.test(key)) {
+      event.preventDefault();
+      actions.typeLetter(key.toUpperCase());
+    }
+  }
+
+  window.addEventListener('keydown', onKeyDown);
+  return () => window.removeEventListener('keydown', onKeyDown);
 }

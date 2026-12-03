@@ -1,79 +1,144 @@
-// The screenshot scenes behind ?shot=start|play|end. Each one plays the real rules forward from a
-// fresh world for a fixed number of steps, steered by a simple autopilot (look ahead each way the
-// paddle could move, keep clear of blocks, chase the lowest coin when that is safe), so the frame
-// is what a short game really looks like and the same seed always gives the same frame.
-import { FIELD, PLAYER, STEP } from './config.js';
-import { EVENT_OVER, KIND_BLOCK } from './world.js';
-import { SCREEN_OVER, SCREEN_PLAY, SCREEN_TITLE } from './render.js';
-
-const START_SECONDS = 5;
-const PLAY_SECONDS = 26;
-const END_LIMIT_SECONDS = 600;
 /**
- * How far ahead, in seconds, the autopilot checks each way it could move: the play scene's pilot
- * looks well ahead and keeps all its lives; the end scene's looks only a moment ahead, so it is
- * caught out once the blocks speed up, as a hurried player is.
+ * Deterministic screenshot scene stager (?shot=howto|play|combo|end&seed=...):
+ * Plays real TYPEWELD rules forward through the offline lexicon and solver so every
+ * screenshot shows genuine, reproducible gameplay, varied mutations, and everyday words.
  */
-const HORIZON_PLAY = 0.7;
-const HORIZON_END = 0.25;
-const SAMPLE = 1 / 30;
-const DIRECTIONS = [0, -1, 1];
-/** Extra room, each side, it keeps between the paddle and a block. */
-const MARGIN = 10;
 
-/** Seconds until moving in `direction` (-1, 0, 1) runs the paddle into a block; Infinity when it never does. */
-function timeToHit(state, direction, horizon) {
-  const player = state.player;
-  for (let t = SAMPLE; t <= horizon; t += SAMPLE) {
-    const x = Math.min(FIELD.width - player.width, Math.max(0, player.x + direction * PLAYER.speed * t));
-    for (let index = 0; index < state.items.length; index += 1) {
-      const item = state.items[index];
-      if (!item.active || item.kind !== KIND_BLOCK) continue;
-      const y = item.y + item.speed * t;
-      if (y + item.height > player.y && y < player.y + player.height && item.x < x + player.width + MARGIN && item.x + item.width > x - MARGIN) return t;
-    }
-  }
-  return Infinity;
-}
-
-/** Of the safe ways to move, the one toward the lowest coin (or the centre); else the one that is hit last. */
-function autopilot(state, horizon) {
-  const player = state.player;
-  let coin = null;
-  for (let index = 0; index < state.items.length; index += 1) {
-    const item = state.items[index];
-    if (item.active && item.kind !== KIND_BLOCK && (coin === null || item.y > coin.y)) coin = item;
-  }
-  const target = coin === null ? FIELD.width / 2 : coin.x + coin.width / 2;
-  const centre = player.x + player.width / 2;
-  const wanted = target > centre + 8 ? 1 : target < centre - 8 ? -1 : 0;
-  let best = wanted;
-  let bestTime = timeToHit(state, wanted, horizon);
-  for (let index = 0; index < DIRECTIONS.length && bestTime !== Infinity; index += 1) {
-    const time = timeToHit(state, DIRECTIONS[index], horizon);
-    if (time > bestTime) {
-      bestTime = time;
-      best = DIRECTIONS[index];
-    }
-  }
-  return best;
-}
+import { findValidMoves } from './solver.js';
 
 /**
- * Set `world` to the named scene (start, play or end; any other name is start) and return the
- * screen to draw over it and the best score to show.
+ * Pick a crisp, human-relatable 5-to-7 letter everyday word move that showcases
+ * a rich mix of mutations (GROW, RECAST, WELD, SWAP, TRIM) and Quench bursts.
  */
-export function stageShot(name, world) {
-  world.reset();
-  if (name !== 'play' && name !== 'end') {
-    for (let index = 0; index < START_SECONDS / STEP; index += 1) world.step(STEP, 0, true);
-    return { screen: SCREEN_TITLE, best: 0 };
+function pickShowcaseMove(board, lexicon, stepIndex, options = {}) {
+  const { preferQuench = false, desiredMutation = null } = options;
+  const moves = findValidMoves(
+    board.currentSlots,
+    board.caseTiles,
+    board.usedWords,
+    board.activeOrders,
+    lexicon.words,
+    140,
+  );
+  if (moves.length === 0) return null;
+
+  // Prefer crisp 5-to-7 letter everyday words over obscure 8-10 letter words
+  const everyday = moves.filter(
+    (m) => m.word.length >= 5 && m.word.length <= 7 && !/^(EX|IN|UN|RE).{5,}/.test(m.word),
+  );
+  const crisp = everyday.length >= 3 ? everyday : moves.filter((m) => m.word.length >= 5 && m.word.length <= 7);
+  const pool = crisp.length >= 2 ? crisp : moves;
+
+  if (preferQuench) {
+    const q = pool.find((m) => m.analysis.quenchedSlots.length > 0 && m.ordersHit.length > 0)
+      || pool.find((m) => m.analysis.quenchedSlots.length > 0);
+    if (q) return q;
   }
-  const limit = name === 'end' ? END_LIMIT_SECONDS : PLAY_SECONDS;
-  const horizon = name === 'end' ? HORIZON_END : HORIZON_PLAY;
-  for (let index = 0; index < limit / STEP; index += 1) {
-    if (world.step(STEP, autopilot(world.state, horizon), false) & EVENT_OVER) break;
+
+  if (desiredMutation) {
+    const byMut = pool.find((m) => m.analysis.mutation.id === desiredMutation);
+    if (byMut) return byMut;
   }
-  const over = world.state.lives === 0;
-  return { screen: over ? SCREEN_OVER : SCREEN_PLAY, best: world.state.score };
+
+  // Rotate mutation styles so the Proof Sheet displays the game's full wordplay range
+  const targetCycle = ['GROW', 'RECAST', 'WELD', 'SWAP', 'TRIM', 'RECAST', 'WELD', 'GROW'];
+  const cycleMut = targetCycle[stepIndex % targetCycle.length];
+  const matched = pool.find((m) => m.analysis.mutation.id === cycleMut);
+  if (matched) return matched;
+
+  const orderMove = pool.find((m) => m.ordersHit.length > 0);
+  return orderMove || pool[0];
+}
+
+function advanceTurns(board, lexicon, targetTurns) {
+  for (let t = 0; t < targetTurns && board.status === 'playing'; t += 1) {
+    const preferQuench = t >= 3 && t % 2 === 1;
+    const move = pickShowcaseMove(board, lexicon, t, { preferQuench });
+    if (!move) {
+      if (!board.rerollCase()) break;
+      continue;
+    }
+    board.draftTokens = move.tokens.map((tok) => ({ ...tok }));
+    board.submitDraft();
+  }
+}
+
+export function stageShotScene(shotName, seedValue, board, lexicon) {
+  const seed = Number.isFinite(seedValue) && seedValue > 0 ? seedValue : 2026;
+  board.reset('proof', seed);
+
+  if (shotName === 'howto' || shotName === 'start') {
+    // Keep a clean Turn 1/10 starting board behind the How-to-Play plate
+    return { showHelp: true, highlightBurst: null };
+  }
+
+  if (shotName === 'play') {
+    advanceTurns(board, lexicon, 4);
+    const nextMove = pickShowcaseMove(board, lexicon, 4, { desiredMutation: 'RECAST' })
+      || pickShowcaseMove(board, lexicon, 4);
+    if (nextMove) {
+      board.draftTokens = nextMove.tokens.map((tok) => ({ ...tok }));
+      board.feedback = {
+        kind: 'info',
+        text: `Drafting "${nextMove.word}" — ${nextMove.analysis.inheritedCount} inherited, ${nextMove.analysis.caseCount} from Case (${nextMove.analysis.mutation.label} ${nextMove.score.combinedMultiplier}x). Press Enter to print!`,
+      };
+    }
+    return { showHelp: false, highlightBurst: null };
+  }
+
+  if (shotName === 'combo') {
+    // Advance until at least one Hot (3x+) letter is on the bed, then land a real Quench Burst
+    // so both QUENCH points and the newly minted Brass Wild ★ slug appear on screen!
+    advanceTurns(board, lexicon, 4);
+    let climax = null;
+    for (let step = 0; step < 4 && board.status === 'playing'; step += 1) {
+      const candidate = pickShowcaseMove(board, lexicon, 4 + step, { preferQuench: true });
+      if (!candidate) break;
+      if (candidate.analysis.quenchedSlots.length > 0) {
+        climax = candidate;
+        break;
+      }
+      board.draftTokens = candidate.tokens.map((tok) => ({ ...tok }));
+      board.submitDraft();
+    }
+    if (!climax && board.status === 'playing') {
+      climax = pickShowcaseMove(board, lexicon, 6, { preferQuench: true });
+    }
+    if (climax && board.status === 'playing') {
+      board.draftTokens = climax.tokens.map((tok) => ({ ...tok }));
+      const res = board.submitDraft();
+      if (res.ok && res.event) {
+        const d = res.event.scoreDetail;
+        const subParts = [`${res.event.mutation.label} ${d.combinedMultiplier}x`];
+        if (d.quenchPoints > 0) subParts.push(`QUENCH +${d.quenchPoints} · WILD ★ FORGED`);
+        if (res.event.completedOrders.length > 0) subParts.push('ORDER APPROVED');
+        return {
+          showHelp: false,
+          highlightBurst: {
+            title: `${res.event.word}  +${d.totalPoints}`,
+            subtitle: subParts.join(' · '),
+            color: d.quenchPoints > 0 ? '#EA6B2C' : '#E6A82E',
+          },
+        };
+      }
+    }
+    return { showHelp: false, highlightBurst: null };
+  }
+
+  if (shotName === 'end') {
+    let safety = 0;
+    while (board.status === 'playing' && safety < 24) {
+      const move = pickShowcaseMove(board, lexicon, safety, { preferQuench: safety >= 3 && safety % 3 === 0 });
+      safety += 1;
+      if (!move) {
+        if (!board.rerollCase()) break;
+        continue;
+      }
+      board.draftTokens = move.tokens.map((tok) => ({ ...tok }));
+      board.submitDraft();
+    }
+    return { showHelp: false, highlightBurst: null };
+  }
+
+  return { showHelp: true, highlightBurst: null };
 }

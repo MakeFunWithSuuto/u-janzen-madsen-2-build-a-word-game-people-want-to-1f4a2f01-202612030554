@@ -1,134 +1,202 @@
-// Boot and the one loop: input is read every frame, the world advances in fixed 1/60 s steps
-// (several in a slow frame, none in a fast one), and the renderer paints what is there. The game
-// moves between four screens: title, play, paused and game over.
-//
-// ?seed=N fixes the falling pattern. ?shot=start|play|end (with &seed=N) stages that scene
-// instead of running the loop, paints it twice and sets window.__shotReady for a screenshot.
-import { BEST_KEY, LIVES, STEP } from './config.js';
-import { createRandom } from './random.js';
-import { createWorld, EVENT_HIT, EVENT_OVER } from './world.js';
-import { ACTION_CONFIRM, ACTION_PAUSE, createInput } from './input.js';
-import { createRenderer, SCREEN_OVER, SCREEN_PAUSED, SCREEN_PLAY, SCREEN_TITLE } from './render.js';
-import { stageShot } from './shots.js';
+/**
+ * TYPEWELD entry coordinator:
+ * Wires the offline lexicon, BoardState session, tactile PressUI,
+ * keyboard/mouse input, Web Audio foley, Canvas particle effects,
+ * and deterministic ?shot= staging for screenshot capture.
+ */
 
-/** The longest frame the loop catches up on; a longer stall (a hidden tab) is dropped, not replayed. */
-const MAX_FRAME = 0.25;
+import { PressAudio } from './audio.js';
+import { BoardState } from './board-state.js';
+import { PressEffects } from './effects.js';
+import { bindKeyboardInput } from './input.js';
+import { stageShotScene } from './shots.js';
+import { PressUI } from './ui.js';
+import { buildLexicon } from './lexicon.js';
 
-const params = new URLSearchParams(window.location.search);
-const shot = params.get('shot');
-const seedParam = Number.parseInt(params.get('seed') ?? '', 10);
-const seed = Number.isInteger(seedParam) ? seedParam : Math.floor(Math.random() * 4294967296);
+function bootTypeweld() {
+  const rootEl = document.getElementById('app');
+  const statusEl = document.getElementById('status');
+  const fxCanvas = document.getElementById('fx-canvas');
 
-const canvas = document.getElementById('game');
-const status = document.getElementById('status');
-const world = createWorld(createRandom(seed));
-const renderer = createRenderer(canvas);
+  const lexicon = buildLexicon();
+  const board = new BoardState(lexicon);
+  const audio = new PressAudio();
+  const effects = new PressEffects(fxCanvas);
 
-function readBest() {
-  try {
-    return Number.parseInt(window.localStorage.getItem(BEST_KEY) ?? '0', 10) || 0;
-  } catch {
-    return 0;
-  }
-}
+  const renderAll = () => {
+    ui.render(board, audio.muted);
+  };
 
-function saveBest(value) {
-  try {
-    window.localStorage.setItem(BEST_KEY, String(value));
-  } catch {
-    // Storage can be off (private windows): the best score then lasts this visit only.
-  }
-}
+  const handlePrintEffects = (event) => {
+    const center = ui.getPressBedCenter();
+    const d = event.scoreDetail;
+    const accent = d.quenchPoints > 0 ? '#EA6B2C' : event.mutation.accent;
+    effects.spawnBurst(center.x, center.y, accent, d.quenchPoints > 0 ? 34 : 20, d.quenchPoints > 0 ? 1.25 : 0.95);
+    const subParts = [`${event.mutation.label} ${d.combinedMultiplier}x`];
+    if (d.quenchPoints > 0) subParts.push(`QUENCH +${d.quenchPoints}`);
+    if (event.completedOrders.length > 0) subParts.push('ORDER APPROVED');
+    effects.spawnCallout(center.x, center.y - 10, `${event.word}  +${d.totalPoints}`, subParts.join(' · '), accent);
+  };
 
-function runShot(name) {
-  const scene = stageShot(name, world);
-  let painted = 0;
-  function paint() {
-    renderer.draw(world.state, scene.screen, scene.best);
-    painted += 1;
-    if (painted < 2) requestAnimationFrame(paint);
-    else window.__shotReady = true;
-  }
-  requestAnimationFrame(paint);
-}
-
-function runGame() {
-  const input = createInput(canvas);
-  let screen = SCREEN_TITLE;
-  let best = readBest();
-  let accumulator = 0;
-  let last = performance.now();
-
-  // Screen readers (and anyone watching the page's text) hear the screen changes and each hit.
-  function announce(message) {
-    status.textContent = message;
-  }
-
-  function startGame() {
-    world.reset();
-    accumulator = 0;
-    screen = SCREEN_PLAY;
-    announce(`Playing. ${LIVES} lives.`);
-  }
-
-  function endGame() {
-    screen = SCREEN_OVER;
-    if (world.state.score > best) {
-      best = world.state.score;
-      saveBest(best);
-    }
-    announce(`Game over. Score ${world.state.score}. Best ${best}.`);
-  }
-
-  function handleActions() {
-    const actions = input.takeActions();
-    if (actions & ACTION_CONFIRM && (screen === SCREEN_TITLE || screen === SCREEN_OVER)) startGame();
-    else if (actions & ACTION_PAUSE && screen === SCREEN_PLAY) {
-      screen = SCREEN_PAUSED;
-      announce('Paused.');
-    } else if (actions & (ACTION_PAUSE | ACTION_CONFIRM) && screen === SCREEN_PAUSED) {
-      screen = SCREEN_PLAY;
-      announce('Playing.');
-    }
-  }
-
-  function step() {
-    if (screen === SCREEN_TITLE) {
-      world.step(STEP, 0, true);
-      return;
-    }
-    const events = world.step(STEP, input.direction(), false);
-    if (events & EVENT_OVER) endGame();
-    else if (events & EVENT_HIT) announce(world.state.lives === 1 ? 'Hit. 1 life left.' : `Hit. ${world.state.lives} lives left.`);
-  }
-
-  function frame(now) {
-    requestAnimationFrame(frame);
-    accumulator += Math.min((now - last) / 1000, MAX_FRAME);
-    last = now;
-    handleActions();
-    if (screen === SCREEN_TITLE || screen === SCREEN_PLAY) {
-      while (accumulator >= STEP && (screen === SCREEN_TITLE || screen === SCREEN_PLAY)) {
-        step();
-        accumulator -= STEP;
+  const ui = new PressUI(rootEl, statusEl, {
+    onPickBed(slotId) {
+      if (board.addBedSlot(slotId)) {
+        audio.playTilePick(true);
+        renderAll();
       }
-    } else {
-      accumulator = 0;
-    }
-    renderer.draw(world.state, screen, best);
-  }
-
-  // Leaving the tab pauses a running game rather than letting blocks fall unseen.
-  document.addEventListener('visibilitychange', () => {
-    if (document.hidden && screen === SCREEN_PLAY) {
-      screen = SCREEN_PAUSED;
-      announce('Paused.');
-    }
+    },
+    onPickCase(tileId) {
+      if (board.addCaseTile(tileId)) {
+        audio.playTilePick(false);
+        renderAll();
+      }
+    },
+    onPickWildLetter(letter) {
+      if (board.pendingWildTileId !== null && board.addCaseTile(board.pendingWildTileId, letter)) {
+        audio.playTilePick(false);
+        renderAll();
+      }
+    },
+    onRemoveDraft(index) {
+      if (board.removeDraftAt(index)) {
+        audio.playTileRemove();
+        renderAll();
+      }
+    },
+    onSubmit() {
+      const res = board.submitDraft();
+      if (!res.ok) {
+        audio.playInvalid();
+        renderAll();
+        ui.triggerShake();
+        ui.announce(res.reason);
+        return;
+      }
+      audio.playPrintWord(
+        res.event.mutation.id,
+        res.event.scoreDetail.quenchedCount,
+        res.event.completedOrders.length,
+      );
+      if (res.event.ended) audio.playRoundEnd();
+      renderAll();
+      handlePrintEffects(res.event);
+      ui.announce(board.feedback.text);
+    },
+    onClear() {
+      board.clearDraft();
+      audio.playTileRemove();
+      renderAll();
+    },
+    onUndo() {
+      if (board.popDraft()) {
+        audio.playTileRemove();
+        renderAll();
+      }
+    },
+    onReroll() {
+      if (board.rerollCase()) {
+        audio.playReroll();
+        renderAll();
+      } else {
+        audio.playInvalid();
+        renderAll();
+      }
+    },
+    onShuffle() {
+      board.shuffleCase();
+      audio.playTilePick(false);
+      renderAll();
+    },
+    onHint() {
+      const hint = board.applyHint();
+      if (hint) audio.playTilePick(true);
+      else audio.playInvalid();
+      renderAll();
+    },
+    onToggleSource() {
+      board.toggleSourcePreference();
+      renderAll();
+    },
+    onOpenHelp() {
+      ui.helpOpen = true;
+      effects.clear();
+      renderAll();
+    },
+    onCloseHelp() {
+      ui.helpOpen = false;
+      renderAll();
+    },
+    onToggleMute() {
+      audio.toggleMute();
+      renderAll();
+    },
+    onMode(modeId) {
+      ui.helpOpen = false;
+      effects.clear();
+      board.reset(modeId);
+      renderAll();
+    },
+    onStartMode(modeId) {
+      ui.helpOpen = false;
+      effects.clear();
+      board.reset(modeId);
+      renderAll();
+    },
+    onRestart() {
+      ui.helpOpen = false;
+      effects.clear();
+      board.reset(board.modeId);
+      renderAll();
+    },
   });
 
-  announce('Block Dodger. Press Space or click to start.');
-  requestAnimationFrame(frame);
+  bindKeyboardInput({
+    isHelpOpen: () => ui.helpOpen,
+    closeHelp: () => { ui.helpOpen = false; renderAll(); },
+    toggleHelp: () => { ui.helpOpen = !ui.helpOpen; effects.clear(); renderAll(); },
+    isRoundEnded: () => board.status === 'ended',
+    restart: () => { ui.helpOpen = false; effects.clear(); board.reset(board.modeId); renderAll(); },
+    clearDraft: () => { board.clearDraft(); audio.playTileRemove(); renderAll(); },
+    popDraft: () => { if (board.popDraft()) { audio.playTileRemove(); renderAll(); } },
+    toggleSourcePreference: () => { board.toggleSourcePreference(); renderAll(); },
+    shuffleCase: () => { board.shuffleCase(); audio.playTilePick(false); renderAll(); },
+    submitDraft: () => ui.handlers.onSubmit(),
+    typeLetter: (ch) => {
+      const res = board.typeLetter(ch);
+      if (res.ok) audio.playTilePick(res.source === 'bed');
+      else audio.playInvalid();
+      renderAll();
+      if (!res.ok) ui.triggerShake();
+    },
+  });
+
+  // Check for deterministic screenshot query (?shot=howto|play|combo|end&seed=...)
+  const params = new URLSearchParams(window.location.search);
+  const shot = params.get('shot');
+  const seed = Number(params.get('seed') || '2026');
+
+  if (shot) {
+    const staged = stageShotScene(shot, seed, board, lexicon);
+    ui.helpOpen = Boolean(staged.showHelp);
+    ui.hidePlaceholder = Boolean(staged.highlightBurst);
+    renderAll();
+    if (staged.highlightBurst) {
+      const center = ui.getStickCenter();
+      effects.stageFrozenBurst(
+        center.x,
+        center.y + 12,
+        staged.highlightBurst.title,
+        staged.highlightBurst.subtitle,
+        staged.highlightBurst.color,
+        seed,
+      );
+    }
+    document.documentElement.dataset.shotReady = shot;
+  } else {
+    // Normal player launch: open with the crisp How-to-Play plate over the live press desk
+    ui.helpOpen = true;
+    renderAll();
+  }
 }
 
-if (shot) runShot(shot);
-else runGame();
+bootTypeweld();

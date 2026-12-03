@@ -502,10 +502,10 @@ html, body {
   background: #0C2523;
   border: 2px solid var(--brass-quoin);
   border-radius: 11px;
-  padding: 10px 14px;
+  padding: 12px 15px;
   display: flex;
   flex-direction: column;
-  gap: 9px;
+  gap: 10px;
 }
 
 .composing-stick.shake {
@@ -578,16 +578,16 @@ html, body {
 }
 
 .stick-rail {
-  min-height: 76px;
+  min-height: 82px;
   background: #081A18;
   border: 1.5px dashed #2E645E;
   border-radius: 9px;
-  padding: 8px 12px;
+  padding: 10px 14px;
   display: flex;
   align-items: center;
   justify-content: center;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 10px;
 }
 
 .stick-placeholder {
@@ -701,6 +701,24 @@ html, body {
   color: #FFF;
 }
 
+.btn-subtle {
+  margin-left: auto;
+  background: transparent;
+  color: #88AFA8;
+  border: 1px solid rgba(46, 103, 97, 0.55);
+  font-family: var(--font-sans);
+  font-weight: 600;
+  font-size: 11.5px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.btn-subtle:hover {
+  background: rgba(255, 255, 255, 0.07);
+  color: #C9E0DC;
+}
+
 .feedback-bar {
   font-size: 12.5px;
   font-weight: 700;
@@ -753,8 +771,13 @@ html, body {
 }
 
 .assist-btn {
+  border-color: rgba(230, 168, 46, 0.45);
+  color: #C7DCD7;
+}
+
+.assist-btn:hover:not(:disabled) {
   border-color: var(--brass-quoin);
-  color: #FFD67A;
+  color: #FFE099;
 }
 
 .case-grid {
@@ -1017,43 +1040,31 @@ html, body {
   transition: width 0.25s ease;
 }
 
-.proof-metrics {
+.proof-summary-strip {
   margin-top: 8px;
-  padding-top: 8px;
-  border-top: 1.5px dashed #B5C8C4;
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 6px;
-}
-
-.pm-item {
+  padding: 6px 10px;
+  border-radius: 7px;
   background: #E6F0EE;
-  border-radius: 6px;
-  padding: 5px 8px;
   display: flex;
-  flex-direction: column;
-}
-
-.pm-item span {
-  font-size: 10px;
-  font-weight: 700;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
   color: var(--ink-muted);
 }
 
-.pm-item strong {
-  font-size: 13px;
+.proof-summary-strip strong {
   color: var(--ink-dark);
+  font-weight: 900;
 }
 
 .proof-keys {
-  margin-top: 8px;
+  margin-top: 7px;
   padding-top: 7px;
   border-top: 1px solid #D0DFDC;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
   font-size: 11px;
   color: #3B5954;
+  text-align: center;
 }
 
 /* Modal Backdrops */

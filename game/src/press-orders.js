@@ -60,7 +60,7 @@ export const ORDER_CATALOG = [
   {
     id: 'quench-burst',
     title: 'Quench Forge',
-    requirement: 'Quench a Hot (3x+) letter',
+    requirement: 'Quench a Hot (H3/H4) letter',
     rewardPoints: 200,
     rewardPerk: '+1 Wild',
     perkType: 'wild',

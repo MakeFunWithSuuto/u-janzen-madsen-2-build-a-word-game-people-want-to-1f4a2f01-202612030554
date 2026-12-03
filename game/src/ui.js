@@ -233,9 +233,11 @@ export class PressUI {
       stickSlots = board.draftTokens
         .map((tok, index) => {
           const isBed = tok.source === 'bed';
-          const nextHeat = isBed ? Math.min(RULES.maxHeat, tok.heat + 1) : 1;
+          const prevHeat = isBed ? tok.heat : 0;
+          const nextHeat = isBed ? Math.min(RULES.maxHeat, prevHeat + 1) : 1;
+          const heatLabel = prevHeat >= RULES.maxHeat ? `H${RULES.maxHeat} MAX` : `H${prevHeat}→H${nextHeat}`;
           const badge = isBed
-            ? `<span class="draft-origin bed">Keep H${nextHeat}</span>`
+            ? `<span class="draft-origin bed">${heatLabel}</span>`
             : tok.wild
               ? '<span class="draft-origin wild">Wild ★</span>'
               : tok.double
@@ -305,11 +307,11 @@ export class PressUI {
           </button>
           <button class="btn-ghost" data-action="undo" type="button">Undo</button>
           <button class="btn-ghost" data-action="clear" type="button">Clear (Esc)</button>
-          <button class="btn-ghost" data-action="toggle-source" type="button" title="Toggle Tab typing priority">
+          <button class="btn-subtle" data-action="toggle-source" type="button" title="Toggle Tab typing priority">
             Typing: ${board.preferBedOnType ? 'Bed → Case' : 'Case → Bed'}
           </button>
         </div>
-        <div class="feedback-bar ${feedbackClass}">${escapeHtml(board.feedback.text)}</div>
+        <div class="feedback-bar ${feedbackClass}">${escapeHtml(board.feedback.bar || board.feedback.text)}</div>
       </section>
     `;
   }
@@ -412,8 +414,6 @@ export class PressUI {
     }
     const ledgerHtml = `${futureRows.reverse().join('')}${rowsHtml}`;
 
-    const hotCount = board.currentSlots.filter((s) => s.heat >= 2).length;
-    const moltenCount = board.currentSlots.filter((s) => s.heat >= 3).length;
     const rankProg = getRankProgress(board.score);
     const rankNextText = rankProg.next
       ? `Next ${rankProg.next.seal}: ${rankProg.next.minScore.toLocaleString('en-US')}`
@@ -433,15 +433,13 @@ export class PressUI {
           </div>
           <div class="rank-bar-track"><div class="rank-bar-fill" style="width:${rankProg.percent}%;background:${rankProg.current.color}"></div></div>
         </div>
-        <div class="proof-metrics">
-          <div class="pm-item"><span>Heated Slugs</span><strong>${hotCount} (${moltenCount} Hot)</strong></div>
-          <div class="pm-item"><span>Quench Bursts</span><strong>${board.quenchesTotal}</strong></div>
-          <div class="pm-item"><span>Orders Stamped</span><strong>${board.ordersCompleted}</strong></div>
-          <div class="pm-item"><span>Peak Mult</span><strong>${board.peakMultiplier}x</strong></div>
+        <div class="proof-summary-strip" aria-label="Round totals">
+          <span>Quenches <strong>${board.quenchesTotal}</strong></span>
+          <span>Orders <strong>${board.ordersCompleted}</strong></span>
+          <span>Peak <strong>${board.peakMultiplier}x</strong></span>
         </div>
         <div class="proof-keys">
-          <span><strong>Type A–Z</strong> or <strong>Click</strong> tiles</span>
-          <span><strong>Enter</strong> Print · <strong>Esc</strong> Clear · <strong>?</strong> Rules</span>
+          <span><strong>Type A–Z</strong> or <strong>Click</strong> tiles · <strong>Enter</strong> Print · <strong>?</strong> Rules</span>
         </div>
       </aside>
     `;

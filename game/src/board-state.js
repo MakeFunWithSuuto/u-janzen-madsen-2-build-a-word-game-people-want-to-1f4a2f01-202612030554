@@ -421,7 +421,7 @@ export class BoardState {
     this.draftTokens = [];
     this.pendingWildTileId = null;
 
-    // Compose crisp feedback callout
+    // Compose full accessible announcement + concise single-line bar hint (avoid duplicating the burst banner)
     const parts = [`Printed ${analysis.word} · ${analysis.mutation.label} (${scoreDetail.combinedMultiplier}x) → +${scoreDetail.totalPoints} pts`];
     if (scoreDetail.quenchPoints > 0) {
       parts.push(`QUENCH BURST +${scoreDetail.quenchPoints} & Wild Slug forged!`);
@@ -432,7 +432,16 @@ export class BoardState {
     if (promotedStage) {
       parts.push(`Promoted past ${promotedStage.name}!`);
     }
-    this.feedback = { kind: 'success', text: parts.join(' — ') };
+    const barLead = completedOrders.length > 0
+      ? `Stamped ${completedOrders.map((o) => o.title).join(', ')} (${perkNotes.join(', ')})`
+      : promotedStage
+        ? `Promoted past ${promotedStage.name}`
+        : `Printed ${analysis.word}`;
+    this.feedback = {
+      kind: 'success',
+      text: parts.join(' — '),
+      bar: `${barLead} · Keep 2+ letters from ${analysis.word} for your next word.`,
+    };
 
     if (this.turnsLeft <= 0 || (this.modeId === 'rush' && this.rushClearedAll)) {
       this.status = 'ended';

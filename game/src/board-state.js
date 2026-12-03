@@ -425,13 +425,12 @@ export class BoardState {
     const completedIds = new Set(completedOrders.map((o) => o.id));
     this.recentApprovedOrderIds = completedIds;
     if (completedOrders.length > 0) {
+      const onTable = new Set(this.activeOrders.filter((o) => !completedIds.has(o.id)).map((o) => o.id));
       this.activeOrders = this.activeOrders.map((ord) => {
         if (!completedIds.has(ord.id)) return ord;
-        if (this.orderDeck.length === 0) {
-          this.orderDeck = createOrderDeck(this.rng);
-        }
-        const replacement = this.orderDeck.shift();
-        return replacement || ord;
+        const replacement = this.drawFreshOrder(onTable, ord.id);
+        onTable.add(replacement.id);
+        return replacement;
       });
     }
 
@@ -519,6 +518,16 @@ export class BoardState {
     };
 
     return { ok: true, event: this.lastEvent };
+  }
+
+  /** Next order from the deck that is not already on the table and is not the one just stamped. */
+  drawFreshOrder(onTable, stampedId) {
+    for (let pass = 0; pass < 2; pass += 1) {
+      const at = this.orderDeck.findIndex((o) => !onTable.has(o.id) && o.id !== stampedId);
+      if (at >= 0) return this.orderDeck.splice(at, 1)[0];
+      this.orderDeck = createOrderDeck(this.rng);
+    }
+    return this.orderDeck.shift();
   }
 
   getSummary() {

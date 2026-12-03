@@ -63,6 +63,22 @@ function advanceTurns(board, lexicon, targetTurns) {
   }
 }
 
+/**
+ * Play 4 showcase turns, then walk forward until a move that quenches a Hot letter is available.
+ * Returns that move undrafted, so 'play' can show it mid-draft and 'combo' can print it.
+ */
+function advanceToQuenchClimax(board, lexicon) {
+  advanceTurns(board, lexicon, 4);
+  for (let step = 0; step < 4 && board.status === 'playing'; step += 1) {
+    const candidate = pickShowcaseMove(board, lexicon, 4 + step, { preferQuench: true });
+    if (!candidate) return null;
+    if (candidate.analysis.quenchedSlots.length > 0) return candidate;
+    board.draftTokens = candidate.tokens.map((tok) => ({ ...tok }));
+    board.submitDraft();
+  }
+  return board.status === 'playing' ? pickShowcaseMove(board, lexicon, 6, { preferQuench: true }) : null;
+}
+
 export function stageShotScene(shotName, seedValue, board, lexicon) {
   const seed = Number.isFinite(seedValue) && seedValue > 0 ? seedValue : 2026;
   board.reset('proof', seed);
@@ -73,37 +89,20 @@ export function stageShotScene(shotName, seedValue, board, lexicon) {
   }
 
   if (shotName === 'play') {
-    advanceTurns(board, lexicon, 4);
-    const nextMove = pickShowcaseMove(board, lexicon, 4, { desiredMutation: 'RECAST' })
-      || pickShowcaseMove(board, lexicon, 4);
-    if (nextMove) {
-      board.draftTokens = nextMove.tokens.map((tok) => ({ ...tok }));
+    // The same climax move the 'combo' shot prints, caught one keypress earlier while it is still a draft
+    const climax = advanceToQuenchClimax(board, lexicon);
+    if (climax) {
+      board.draftTokens = climax.tokens.map((tok) => ({ ...tok }));
       board.feedback = {
         kind: 'info',
-        text: `Drafting "${nextMove.word}" — ${nextMove.analysis.inheritedCount} inherited, ${nextMove.analysis.caseCount} from Case (${nextMove.analysis.mutation.label} ${nextMove.score.combinedMultiplier}x). Press Enter to print!`,
+        text: `Drafting "${climax.word}" — ${climax.analysis.inheritedCount} kept from the bed, ${climax.analysis.caseCount} from the Case (${climax.analysis.mutation.label} ${climax.score.combinedMultiplier}x). Press Enter to print!`,
       };
     }
     return { showHelp: false, highlightBurst: null };
   }
 
   if (shotName === 'combo') {
-    // Advance until at least one Hot (3x+) letter is on the bed, then land a real Quench Burst
-    // so both QUENCH points and the newly minted Brass Wild ★ slug appear on screen!
-    advanceTurns(board, lexicon, 4);
-    let climax = null;
-    for (let step = 0; step < 4 && board.status === 'playing'; step += 1) {
-      const candidate = pickShowcaseMove(board, lexicon, 4 + step, { preferQuench: true });
-      if (!candidate) break;
-      if (candidate.analysis.quenchedSlots.length > 0) {
-        climax = candidate;
-        break;
-      }
-      board.draftTokens = candidate.tokens.map((tok) => ({ ...tok }));
-      board.submitDraft();
-    }
-    if (!climax && board.status === 'playing') {
-      climax = pickShowcaseMove(board, lexicon, 6, { preferQuench: true });
-    }
+    const climax = advanceToQuenchClimax(board, lexicon);
     if (climax && board.status === 'playing') {
       board.draftTokens = climax.tokens.map((tok) => ({ ...tok }));
       const res = board.submitDraft();

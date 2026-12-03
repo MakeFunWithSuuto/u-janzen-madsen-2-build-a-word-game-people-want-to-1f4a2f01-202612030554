@@ -79,7 +79,9 @@ function bootTypeweld() {
       );
       if (res.event.ended) audio.playRoundEnd();
       renderAll();
-      handlePrintEffects(res.event);
+      // The final word's burst would sit under the end-of-round ledger, so the ledger alone celebrates it
+      if (res.event.ended) effects.clear();
+      else handlePrintEffects(res.event);
       ui.announce(board.feedback.text);
     },
     onClear() {

@@ -995,7 +995,7 @@ html, body {
   background: rgba(6, 22, 20, 0.66);
   display: grid;
   place-items: center;
-  z-index: 30;
+  z-index: 50;
   padding: 18px;
 }
 
@@ -1368,7 +1368,7 @@ html, body {
   background: #E7F1EF;
   color: #2A4945;
   text-align: left;
-  padding: 7px 10px;
+  padding: 7px 7px;
   font-size: 11px;
   text-transform: uppercase;
   letter-spacing: 0.05em;
@@ -1376,14 +1376,15 @@ html, body {
 }
 
 .end-table td {
-  padding: 6px 10px;
+  padding: 6px 7px;
   border-bottom: 1px solid #E8F0EE;
 }
 
 .end-word {
+  white-space: nowrap;
   font-family: var(--font-serif);
   font-weight: 800;
-  font-size: 15px;
+  font-size: 14px;
   letter-spacing: 0.04em;
 }
 
@@ -1393,6 +1394,7 @@ html, body {
   background: var(--press-baize);
   padding: 2px 7px;
   border-radius: 4px;
+  white-space: nowrap;
 }
 
 .end-pts {
@@ -1423,5 +1425,30 @@ html, body {
   }
   .slug-letter {
     font-size: 28px;
+  }
+  .brand-sub {
+    display: none;
+  }
+  .mode-btn,
+  .stat-val,
+  .header-tools button {
+    white-space: nowrap;
+  }
+  .press-header {
+    gap: 8px;
+  }
+  .header-tools button,
+  .mode-btn {
+    padding-left: 8px;
+    padding-right: 8px;
+    font-size: 12px;
+  }
+  .ledger-row {
+    grid-template-columns: 22px minmax(0, 1fr) auto;
+  }
+  .ledger-tag {
+    grid-column: 2;
+    grid-row: 2;
+    justify-self: start;
   }
 }
